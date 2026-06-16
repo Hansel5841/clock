@@ -1,0 +1,2966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Clock</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&family=DM+Mono:wght@300&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: #060914;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.6rem;
+    overflow: hidden;
+    font-family: 'Cormorant Garamond', serif;
+    transition: background 1.2s ease;
+  }
+  body.photo-active { background: transparent; }
+
+  .aurora {
+    position: fixed; inset: 0; pointer-events: none; z-index: 2;
+    transition: opacity 1.2s ease;
+  }
+
+  #snowCanvas { position: fixed; inset: 0; pointer-events: none; z-index: 3; will-change: transform; }
+
+  .clock-shell {
+    position: relative; z-index: 4;
+    display: flex; flex-direction: column; align-items: center; gap: 0;
+  }
+
+  .analog-wrap {
+    width: 380px; height: 380px;
+    filter:
+      drop-shadow(0 0 2px rgba(180,210,255,0.35))
+      drop-shadow(0 0 18px rgba(80,120,255,0.45))
+      drop-shadow(0 0 55px rgba(60,90,220,0.28))
+      drop-shadow(0 10px 50px rgba(0,0,20,0.85));
+    transition: filter 1.2s ease;
+  }
+  svg.face { width: 100%; height: 100%; overflow: visible; }
+
+  .digital-block {
+    margin-top: 1.6rem;
+    display: flex; flex-direction: column; align-items: center; gap: 0.55rem;
+    background: rgba(6,9,24,0.6);
+    border: 1px solid rgba(100,130,220,0.18);
+    border-top: 1px solid rgba(180,200,255,0.12);
+    border-radius: 20px;
+    padding: 1.1rem 2.2rem 1rem;
+    backdrop-filter: blur(16px);
+    box-shadow: 0 4px 40px rgba(0,0,20,0.5), inset 0 1px 0 rgba(150,180,255,0.1), inset 0 -1px 0 rgba(60,90,200,0.06);
+    position: relative;
+    overflow: hidden;
+  }
+  /* gold accent line at top of digital block */
+  .digital-block::before {
+    content: '';
+    position: absolute; top: 0; left: 20%; right: 20%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(200,168,74,0.7), transparent);
+  }
+
+  .time-row {
+    font-family: 'DM Mono', monospace;
+    font-size: clamp(3rem, 9vw, 5.2rem);
+    font-weight: 300; letter-spacing: 0.07em; line-height: 1; color: #e8f0ff;
+    text-shadow: 0 0 12px rgba(160,190,255,0.7), 0 0 40px rgba(120,160,255,0.3), 0 0 80px rgba(100,140,240,0.15);
+    transition: color 1.2s, text-shadow 1.2s;
+  }
+  .time-row .colon {
+    color: #5a74c8; animation: blink 1s step-start infinite;
+    display: inline-block; width: 0.4em; text-align: center;
+    transition: color 1.2s;
+  }
+  .ampm {
+    font-family: 'Cormorant Garamond', serif; font-size: 1.05rem; font-weight: 400;
+    letter-spacing: 0.28em; color: #6070a8; text-transform: uppercase;
+    margin-left: 0.5em; vertical-align: middle;
+    transition: color 1.2s;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.1} }
+
+  .date-row { font-size: 0.9rem; font-weight: 300; letter-spacing: 0.22em; color: #5868a0; text-transform: uppercase; transition: color 1.2s; }
+  .tz-row   { font-family: 'DM Mono', monospace; font-size: 0.65rem; letter-spacing: 0.1em; color: #303868; transition: color 1.2s; }
+
+  .credit-row {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1.05rem;
+    font-weight: 400;
+    letter-spacing: 0.38em;
+    color: #7888c8;
+    text-transform: uppercase;
+    margin-top: 0.2rem;
+    transition: color 1.2s;
+    text-shadow: 0 0 14px rgba(120,150,255,0.35);
+  }
+
+  /* ── Timezone Picker ── */
+  .tz-picker {
+    position: relative; z-index: 12;
+    display: flex; flex-direction: column; align-items: center; gap: 0.7rem;
+  }
+
+  .tz-btn {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(100,120,220,0.2);
+    border-radius: 999px;
+    padding: 0.45rem 1.4rem;
+    color: #6878b8;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.95rem;
+    letter-spacing: 0.12em;
+    cursor: pointer;
+    transition: all 0.2s;
+    backdrop-filter: blur(6px);
+  }
+  .tz-btn:hover { background: rgba(100,120,220,0.1); color: #9aa8d8; border-color: rgba(100,120,220,0.4); }
+
+  .tz-panel {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 0.7rem);
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: column;
+    gap: 0.5rem;
+    width: 340px;
+    max-height: 420px;
+    background: rgba(8,10,28,0.92);
+    border: 1px solid rgba(80,100,200,0.2);
+    border-radius: 16px;
+    padding: 1rem;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 8px 40px rgba(0,0,10,0.7), 0 0 60px rgba(60,80,180,0.08);
+    z-index: 20;
+  }
+  .tz-panel.open { display: flex; }
+
+  .tz-search {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(80,100,180,0.25);
+    border-radius: 8px;
+    padding: 0.5rem 0.8rem;
+    color: #c0c8e8;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.78rem;
+    letter-spacing: 0.06em;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .tz-search:focus { border-color: rgba(100,130,220,0.5); }
+  .tz-search::placeholder { color: #2e3660; }
+
+  .tz-regions {
+    display: flex; gap: 0.4rem; flex-wrap: wrap;
+  }
+  .tz-region-btn {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(60,80,160,0.2);
+    border-radius: 999px;
+    padding: 0.2rem 0.75rem;
+    color: #4a5888;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .tz-region-btn:hover, .tz-region-btn.active {
+    background: rgba(80,100,200,0.15);
+    border-color: rgba(80,110,200,0.4);
+    color: #8898c8;
+  }
+
+  .tz-list {
+    overflow-y: auto; display: flex; flex-direction: column; gap: 0.1rem;
+    max-height: 280px;
+    scrollbar-width: thin; scrollbar-color: rgba(60,80,160,0.3) transparent;
+  }
+  .tz-list::-webkit-scrollbar { width: 4px; }
+  .tz-list::-webkit-scrollbar-thumb { background: rgba(60,80,160,0.3); border-radius: 999px; }
+
+  .tz-item {
+    padding: 0.45rem 0.7rem;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex; justify-content: space-between; align-items: baseline;
+    transition: background 0.12s;
+  }
+  .tz-item:hover { background: rgba(80,100,200,0.1); }
+  .tz-item.selected { background: rgba(80,110,200,0.18); }
+  .tz-item-name {
+    font-family: 'Cormorant Garamond', serif; font-size: 0.95rem;
+    color: #8090c0; letter-spacing: 0.05em;
+  }
+  .tz-item-offset {
+    font-family: 'DM Mono', monospace; font-size: 0.65rem;
+    color: #3a4470; letter-spacing: 0.06em;
+  }
+  .tz-item.selected .tz-item-name  { color: #b0bce8; }
+  .tz-item.selected .tz-item-offset{ color: #5060a0; }
+
+  /* local badge */
+  .local-badge {
+    font-size: 0.6rem; color: #3a4888; letter-spacing: 0.08em;
+    border: 1px solid rgba(60,80,160,0.25); border-radius: 4px;
+    padding: 0.05rem 0.3rem; margin-left: 0.4rem; vertical-align: middle;
+  }
+
+  /* ── Weather Picker ── */
+  .weather-picker {
+    position: relative; z-index: 12;
+    display: flex; flex-direction: column; align-items: center; gap: 0.7rem;
+  }
+
+  .weather-btn {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(100,120,220,0.2);
+    border-radius: 999px;
+    padding: 0.45rem 1.4rem;
+    color: #6878b8;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.95rem;
+    letter-spacing: 0.12em;
+    cursor: pointer;
+    transition: all 0.2s;
+    backdrop-filter: blur(6px);
+  }
+  .weather-btn:hover { background: rgba(100,120,220,0.1); color: #9aa8d8; border-color: rgba(100,120,220,0.4); }
+
+  .weather-panel {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 0.7rem);
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    width: 340px;
+    max-height: 320px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(60,80,160,0.3) transparent;
+    background: rgba(8,10,28,0.92);
+    border: 1px solid rgba(80,100,200,0.2);
+    border-radius: 16px;
+    padding: 1rem;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 8px 40px rgba(0,0,10,0.7);
+    justify-content: center;
+    z-index: 20;
+  }
+  .weather-panel.open { display: flex; }
+
+  .weather-option {
+    display: flex; flex-direction: column; align-items: center; gap: 0.3rem;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(60,80,160,0.2);
+    border-radius: 12px;
+    padding: 0.65rem 0.9rem;
+    cursor: pointer;
+    transition: all 0.15s;
+    min-width: 80px;
+  }
+  .weather-option:hover { background: rgba(80,100,200,0.12); border-color: rgba(80,110,200,0.4); }
+  .weather-option.active { background: rgba(80,110,200,0.2); border-color: rgba(120,150,255,0.5); }
+  .weather-option .w-icon { font-size: 1.6rem; line-height: 1; }
+  .weather-option .w-label {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.8rem; letter-spacing: 0.1em;
+    color: #6878b8;
+  }
+  .weather-option.active .w-label { color: #a0b0e0; }
+
+  /* ── Tool Row ── */
+  .tool-row {
+    position: relative; z-index: 12;
+    display: flex; gap: 0.55rem; align-items: center; justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  /* shared panel button style */
+  .tool-btn {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(100,120,220,0.2);
+    border-radius: 999px;
+    padding: 0.45rem 1.3rem;
+    color: #6878b8;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.95rem;
+    letter-spacing: 0.12em;
+    cursor: pointer;
+    transition: all 0.2s;
+    backdrop-filter: blur(6px);
+  }
+  .tool-btn:hover { background: rgba(100,120,220,0.1); color: #9aa8d8; border-color: rgba(100,120,220,0.4); }
+  .tool-btn.active-tool { background: rgba(80,110,200,0.18); border-color: rgba(120,150,255,0.45); color: #a0b0e0; }
+
+  /* shared floating panel */
+  .tool-panel {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 0.7rem);
+    left: 50%; transform: translateX(-50%);
+    flex-direction: column;
+    gap: 0.7rem;
+    background: rgba(8,10,28,0.93);
+    border: 1px solid rgba(80,100,200,0.2);
+    border-radius: 16px;
+    padding: 1.1rem 1.3rem;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 8px 40px rgba(0,0,10,0.7);
+    z-index: 20;
+    min-width: 280px;
+    align-items: center;
+  }
+  .tool-panel.open { display: flex; }
+
+  /* ── Stopwatch ── */
+  #swDisplay {
+    font-family: 'DM Mono', monospace;
+    font-size: 2.4rem; font-weight: 300; letter-spacing: 0.08em;
+    color: #c8d4ff;
+    text-shadow: 0 0 18px rgba(120,150,255,0.45);
+    line-height: 1;
+  }
+  #swMs {
+    font-size: 1.1rem; color: #4a5888; letter-spacing: 0.06em;
+    margin-left: 0.1em;
+  }
+  .sw-btns { display: flex; gap: 0.5rem; }
+  .sw-btn {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(80,100,180,0.22);
+    border-radius: 999px;
+    padding: 0.3rem 1.1rem;
+    color: #6878b8;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.88rem; letter-spacing: 0.12em;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .sw-btn:hover { background: rgba(80,100,200,0.12); color: #9aabdc; border-color: rgba(100,130,220,0.4); }
+  .sw-btn.go { color: #7aefb0; border-color: rgba(80,200,140,0.3); }
+  .sw-btn.go:hover { background: rgba(80,200,140,0.08); }
+  .sw-btn.stop { color: #ef9a9a; border-color: rgba(220,100,100,0.3); }
+  .sw-btn.stop:hover { background: rgba(220,100,100,0.08); }
+  .sw-laps {
+    width: 100%; max-height: 120px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 0.15rem;
+    scrollbar-width: thin; scrollbar-color: rgba(60,80,160,0.3) transparent;
+  }
+  .sw-laps::-webkit-scrollbar { width: 3px; }
+  .sw-laps::-webkit-scrollbar-thumb { background: rgba(60,80,160,0.3); border-radius: 999px; }
+  .sw-lap-row {
+    display: flex; justify-content: space-between;
+    font-family: 'DM Mono', monospace; font-size: 0.68rem;
+    color: #3a4470; padding: 0.2rem 0.4rem;
+    border-bottom: 1px solid rgba(40,55,100,0.2);
+  }
+  .sw-lap-row:last-child { border-bottom: none; }
+  .sw-lap-row span:first-child { color: #4a5888; }
+
+  /* ── Countdown ── */
+  #cdDisplay {
+    font-family: 'DM Mono', monospace;
+    font-size: 2.4rem; font-weight: 300; letter-spacing: 0.08em;
+    color: #c8d4ff;
+    text-shadow: 0 0 18px rgba(120,150,255,0.45);
+    line-height: 1;
+    transition: color 0.5s, text-shadow 0.5s;
+  }
+  #cdDisplay.done { color: #ef9a9a; text-shadow: 0 0 22px rgba(255,120,100,0.55); }
+  .cd-inputs { display: flex; gap: 0.5rem; align-items: center; }
+  .cd-input {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(80,100,180,0.22);
+    border-radius: 8px;
+    padding: 0.3rem 0.5rem;
+    color: #c0c8e8;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.82rem; letter-spacing: 0.06em;
+    width: 60px; text-align: center;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .cd-input:focus { border-color: rgba(100,130,220,0.5); }
+  .cd-sep { color: #3a4470; font-family: 'DM Mono', monospace; font-size: 0.9rem; }
+  .cd-btns { display: flex; gap: 0.5rem; }
+
+  /* ── World Clock ── */
+  .wc-list {
+    width: 100%; display: flex; flex-direction: column; gap: 0.3rem;
+    max-height: 200px; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: rgba(60,80,160,0.3) transparent;
+  }
+  .wc-list::-webkit-scrollbar { width: 3px; }
+  .wc-list::-webkit-scrollbar-thumb { background: rgba(60,80,160,0.3); border-radius: 999px; }
+  .wc-row {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 0.35rem 0.5rem;
+    border-radius: 8px;
+    transition: background 0.12s;
+  }
+  .wc-row:hover { background: rgba(80,100,200,0.07); }
+  .wc-city { font-family: 'Cormorant Garamond', serif; font-size: 0.92rem; color: #7080b8; letter-spacing: 0.05em; }
+  .wc-time { font-family: 'DM Mono', monospace; font-size: 0.82rem; color: #c0cce8; letter-spacing: 0.05em; }
+  .wc-offset { font-family: 'DM Mono', monospace; font-size: 0.6rem; color: #2e3660; margin-left: 0.4rem; }
+  .wc-add { display: flex; gap: 0.4rem; width: 100%; }
+  .wc-select {
+    flex: 1;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(80,100,180,0.22);
+    border-radius: 8px;
+    padding: 0.3rem 0.55rem;
+    color: #8090c0;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.82rem;
+    outline: none;
+    cursor: pointer;
+    transition: border-color 0.2s;
+  }
+  .wc-select:focus { border-color: rgba(100,130,220,0.5); }
+  .wc-add-btn {
+    background: rgba(80,110,200,0.12);
+    border: 1px solid rgba(80,100,200,0.3);
+    border-radius: 8px;
+    padding: 0.3rem 0.7rem;
+    color: #8898c8;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.85rem;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .wc-add-btn:hover { background: rgba(80,110,200,0.22); color: #b0bce8; }
+  .wc-del {
+    background: none; border: none;
+    color: #2a3360; font-size: 0.75rem;
+    cursor: pointer; padding: 0 0.2rem;
+    transition: color 0.15s; line-height: 1;
+  }
+  .wc-del:hover { color: #ef9a9a; }
+  .wc-title {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.7rem; letter-spacing: 0.25em;
+    color: #2e3660; text-transform: uppercase;
+    width: 100%; text-align: center;
+  }
+
+  /* ── Photo Background ── */
+  #photoBg {
+    position: fixed; inset: 0; z-index: 0;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    opacity: 0;
+    transition: opacity 1s ease;
+  }
+  #photoBg.active { opacity: 1; }
+
+  #photoOverlay {
+    position: fixed; inset: 0; z-index: 1;
+    background: rgba(0,0,0,0);
+    pointer-events: none;
+    transition: background 0.4s ease;
+  }
+
+  /* Photo panel */
+  .photo-panel-inner {
+    display: flex; flex-direction: column; gap: 0.85rem;
+    align-items: center; width: 100%;
+  }
+  .photo-upload-label {
+    display: flex; align-items: center; gap: 0.55rem;
+    background: rgba(80,110,200,0.12);
+    border: 1px dashed rgba(100,130,220,0.4);
+    border-radius: 12px;
+    padding: 0.7rem 1.4rem;
+    color: #8898c8;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.92rem; letter-spacing: 0.1em;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%; justify-content: center;
+  }
+  .photo-upload-label:hover {
+    background: rgba(80,110,200,0.22);
+    border-color: rgba(120,150,255,0.6);
+    color: #b0bce8;
+  }
+  #photoFileInput { display: none; }
+
+  .photo-preview {
+    display: none;
+    width: 100%; height: 80px;
+    border-radius: 10px;
+    object-fit: cover;
+    border: 1px solid rgba(80,100,180,0.25);
+    box-shadow: 0 4px 20px rgba(0,0,10,0.5);
+  }
+  .photo-preview.visible { display: block; }
+
+  .photo-dim-row {
+    display: flex; align-items: center; gap: 0.7rem; width: 100%;
+  }
+  .photo-dim-label {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.8rem; letter-spacing: 0.12em;
+    color: #4a5888; white-space: nowrap;
+  }
+  .photo-dim-slider {
+    flex: 1; -webkit-appearance: none; appearance: none;
+    height: 3px; border-radius: 999px;
+    background: rgba(80,100,180,0.25);
+    outline: none; cursor: pointer;
+  }
+  .photo-dim-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #7888c8;
+    box-shadow: 0 0 8px rgba(100,130,255,0.5);
+    transition: background 0.15s;
+  }
+  .photo-dim-slider::-webkit-slider-thumb:hover { background: #a0b0e8; }
+  .photo-dim-slider::-moz-range-thumb {
+    width: 14px; height: 14px; border-radius: 50%; border: none;
+    background: #7888c8;
+  }
+
+  .photo-clear-btn {
+    background: rgba(220,80,80,0.08);
+    border: 1px solid rgba(220,80,80,0.25);
+    border-radius: 999px;
+    padding: 0.3rem 1rem;
+    color: #c07878;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.85rem; letter-spacing: 0.1em;
+    cursor: pointer; transition: all 0.15s;
+    display: none;
+  }
+  .photo-clear-btn:hover { background: rgba(220,80,80,0.16); color: #ef9a9a; border-color: rgba(220,80,80,0.45); }
+  .photo-clear-btn.visible { display: block; }
+
+  /* ── Photo slots grid ── */
+  .photo-slots {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.4rem;
+    width: 100%;
+  }
+  .photo-slot {
+    position: relative;
+    aspect-ratio: 1;
+    border-radius: 8px;
+    overflow: hidden;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: border-color 0.15s, transform 0.15s;
+  }
+  .photo-slot:hover { transform: scale(1.05); }
+  .photo-slot.active-slot { border-color: rgba(160,190,255,0.8); }
+  .photo-slot img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .photo-slot-del {
+    position: absolute; top: 2px; right: 2px;
+    background: rgba(0,0,0,0.65);
+    border: none; border-radius: 50%;
+    color: #ef9a9a; font-size: 0.6rem;
+    width: 16px; height: 16px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; opacity: 0;
+    transition: opacity 0.15s;
+    line-height: 1;
+  }
+  .photo-slot:hover .photo-slot-del { opacity: 1; }
+
+  .photo-count-badge {
+    font-size: 0.72rem; letter-spacing: 0.06em;
+    color: #4a5888; margin-left: 0.4rem;
+  }
+  .photo-upload-label.full {
+    opacity: 0.4; pointer-events: none; cursor: default;
+  }
+
+  .photo-slideshow-row {
+    display: flex; gap: 0.45rem; width: 100%; align-items: center;
+  }
+  .photo-slideshow-btn {
+    flex: 1;
+    background: rgba(80,110,200,0.1);
+    border: 1px solid rgba(100,130,220,0.3);
+    border-radius: 999px;
+    padding: 0.35rem 0.9rem;
+    color: #7888c8;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.88rem; letter-spacing: 0.1em;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .photo-slideshow-btn:hover { background: rgba(80,110,200,0.2); color: #a0b0e8; }
+  .photo-slideshow-btn.running {
+    background: rgba(80,200,140,0.12);
+    border-color: rgba(80,200,140,0.4);
+    color: #7aefc0;
+  }
+  .photo-interval-select {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(80,100,180,0.22);
+    border-radius: 8px;
+    padding: 0.3rem 0.45rem;
+    color: #8090c0;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.78rem;
+    outline: none; cursor: pointer;
+    transition: border-color 0.2s;
+  }
+  .photo-interval-select:focus { border-color: rgba(100,130,220,0.5); }
+
+  /* ── Pomodoro ── */
+  .pomo-display {
+    font-family: 'DM Mono', monospace;
+    font-size: 2.4rem; font-weight: 300; letter-spacing: 0.08em;
+    color: #c8d4ff;
+    text-shadow: 0 0 18px rgba(120,150,255,0.45);
+    line-height: 1; text-align: center;
+    transition: color 0.5s, text-shadow 0.5s;
+  }
+  .pomo-display.break-mode {
+    color: #7aefb0;
+    text-shadow: 0 0 18px rgba(80,200,140,0.45);
+  }
+  .pomo-label {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.75rem; letter-spacing: 0.28em;
+    color: #3a4470; text-transform: uppercase; text-align: center;
+  }
+  .pomo-label.break-mode { color: #4a8870; }
+  .pomo-dots {
+    display: flex; gap: 0.45rem; justify-content: center;
+  }
+  .pomo-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: rgba(80,100,180,0.2);
+    border: 1px solid rgba(80,100,180,0.3);
+    transition: all 0.3s;
+  }
+  .pomo-dot.done {
+    background: rgba(200,168,74,0.7);
+    border-color: rgba(200,168,74,0.5);
+    box-shadow: 0 0 6px rgba(200,168,74,0.4);
+  }
+  .pomo-presets {
+    display: flex; gap: 0.35rem; width: 100%; justify-content: center;
+  }
+  .pomo-preset {
+    flex: 1;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(60,80,160,0.2);
+    border-radius: 8px;
+    padding: 0.25rem 0.4rem;
+    color: #4a5888;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.78rem; letter-spacing: 0.06em;
+    cursor: pointer; transition: all 0.15s; text-align: center;
+  }
+  .pomo-preset:hover { background: rgba(80,100,200,0.1); color: #8898c8; border-color: rgba(80,110,200,0.4); }
+  .pomo-preset.active-preset { background: rgba(80,110,200,0.18); border-color: rgba(120,150,255,0.5); color: #a0b0e8; }
+
+  /* ── Alarm ── */
+  .alarm-list {
+    display: flex; flex-direction: column; gap: 0.4rem;
+    width: 100%; max-height: 160px; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: rgba(60,80,160,0.3) transparent;
+  }
+  .alarm-list::-webkit-scrollbar { width: 3px; }
+  .alarm-list::-webkit-scrollbar-thumb { background: rgba(60,80,160,0.3); border-radius: 999px; }
+  .alarm-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 0.35rem 0.55rem;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(60,80,160,0.18);
+    border-radius: 8px;
+    transition: border-color 0.2s;
+  }
+  .alarm-row.alarm-active { border-color: rgba(120,150,255,0.4); }
+  .alarm-time-lbl {
+    font-family: 'DM Mono', monospace; font-size: 1.05rem;
+    color: #c0cce8; letter-spacing: 0.06em;
+  }
+  .alarm-note-lbl {
+    font-family: 'Cormorant Garamond', serif; font-size: 0.78rem;
+    color: #4a5888; letter-spacing: 0.08em; margin-left: 0.4rem;
+  }
+  .alarm-toggle {
+    background: none; border: 1px solid rgba(60,80,160,0.25);
+    border-radius: 999px; padding: 0.15rem 0.55rem;
+    color: #3a4470; font-size: 0.7rem; letter-spacing: 0.1em;
+    font-family: 'Cormorant Garamond', serif;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .alarm-toggle.on { color: #7aefb0; border-color: rgba(80,200,140,0.4); }
+  .alarm-toggle:hover { border-color: rgba(80,100,200,0.4); color: #8898c8; }
+  .alarm-del {
+    background: none; border: none; color: #2a3360;
+    font-size: 0.75rem; cursor: pointer; padding: 0 0.2rem;
+    transition: color 0.15s; line-height: 1;
+  }
+  .alarm-del:hover { color: #ef9a9a; }
+  .alarm-add-row {
+    display: flex; gap: 0.4rem; width: 100%; align-items: center;
+  }
+  .alarm-time-input {
+    flex: 1;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(80,100,180,0.22);
+    border-radius: 8px; padding: 0.3rem 0.55rem;
+    color: #c0c8e8; font-family: 'DM Mono', monospace;
+    font-size: 0.82rem; outline: none;
+    transition: border-color 0.2s;
+  }
+  .alarm-time-input:focus { border-color: rgba(100,130,220,0.5); }
+  .alarm-note-input {
+    flex: 1.4;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(80,100,180,0.22);
+    border-radius: 8px; padding: 0.3rem 0.55rem;
+    color: #c0c8e8; font-family: 'Cormorant Garamond', serif;
+    font-size: 0.82rem; letter-spacing: 0.06em; outline: none;
+    transition: border-color 0.2s;
+  }
+  .alarm-note-input:focus { border-color: rgba(100,130,220,0.5); }
+  .alarm-note-input::placeholder { color: #2a3060; }
+  .alarm-add-btn {
+    background: rgba(80,110,200,0.12);
+    border: 1px solid rgba(80,100,200,0.3);
+    border-radius: 8px; padding: 0.3rem 0.7rem;
+    color: #8898c8; font-family: 'Cormorant Garamond', serif;
+    font-size: 0.85rem; cursor: pointer; transition: all 0.15s;
+  }
+  .alarm-add-btn:hover { background: rgba(80,110,200,0.22); color: #b0bce8; }
+
+  /* Alarm ring overlay */
+  #alarmRing {
+    display: none;
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(0,0,20,0.82);
+    flex-direction: column; align-items: center; justify-content: center;
+    gap: 1.2rem; backdrop-filter: blur(8px);
+  }
+  #alarmRing.visible { display: flex; }
+  .alarm-ring-time {
+    font-family: 'DM Mono', monospace; font-size: 4rem; font-weight: 300;
+    letter-spacing: 0.1em; color: #e8f0ff;
+    text-shadow: 0 0 30px rgba(160,190,255,0.8), 0 0 80px rgba(100,140,240,0.4);
+    animation: alarmPulse 1s ease-in-out infinite;
+  }
+  .alarm-ring-note {
+    font-family: 'Cormorant Garamond', serif; font-size: 1.2rem;
+    letter-spacing: 0.25em; color: #c8a84a;
+    text-shadow: 0 0 16px rgba(200,168,74,0.5);
+  }
+  .alarm-dismiss-btn {
+    background: rgba(80,100,200,0.15);
+    border: 1px solid rgba(120,150,255,0.4);
+    border-radius: 999px; padding: 0.6rem 2.2rem;
+    color: #a0b0e8; font-family: 'Cormorant Garamond', serif;
+    font-size: 1rem; letter-spacing: 0.2em;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .alarm-dismiss-btn:hover { background: rgba(80,110,200,0.28); color: #c8d4ff; }
+  @keyframes alarmPulse {
+    0%,100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: 0.7; transform: scale(0.97); }
+  }
+
+  /* ── Focus Mode ── */
+  #focusVeil {
+    display: none;
+    position: fixed; inset: 0; z-index: 5;
+    background: rgba(0,0,10,0);
+    pointer-events: none;
+    transition: background 1s ease;
+  }
+  #focusVeil.active { display: block; background: rgba(0,0,10,0.72); }
+  .focus-btn-active {
+    background: rgba(200,168,74,0.12) !important;
+    border-color: rgba(200,168,74,0.45) !important;
+    color: #c8a84a !important;
+  }
+</style>
+</head>
+<body>
+
+<div id="photoBg"></div>
+<div id="photoOverlay"></div>
+<div id="focusVeil"></div>
+
+<!-- Alarm Ring -->
+<div id="alarmRing">
+  <div class="alarm-ring-time" id="alarmRingTime">00:00</div>
+  <div class="alarm-ring-note" id="alarmRingNote"></div>
+  <button class="alarm-dismiss-btn" id="alarmDismissBtn">Dismiss</button>
+</div>
+
+<div class="aurora" id="auroraEl"></div>
+<canvas id="snowCanvas"></canvas>
+
+<div class="clock-shell">
+  <div class="analog-wrap">
+    <svg class="face" viewBox="0 0 240 240" id="analogSVG">
+      <defs>
+        <!-- Guilloche cross-hatch pattern -->
+        <pattern id="guilloche" x="0" y="0" width="8" height="8" patternUnits="userSpaceOnUse">
+          <line x1="0" y1="0" x2="8" y2="8" stroke="rgba(100,130,220,0.045)" stroke-width="0.6"/>
+          <line x1="8" y1="0" x2="0" y2="8" stroke="rgba(100,130,220,0.045)" stroke-width="0.6"/>
+        </pattern>
+
+        <!-- Face gradients -->
+        <radialGradient id="faceGrad" cx="38%" cy="32%" r="75%">
+          <stop offset="0%"   stop-color="#1a2258"/>
+          <stop offset="40%"  stop-color="#0c1030"/>
+          <stop offset="100%" stop-color="#020408"/>
+        </radialGradient>
+        <radialGradient id="faceSheen" cx="32%" cy="26%" r="52%">
+          <stop offset="0%"   stop-color="rgba(160,185,255,0.16)"/>
+          <stop offset="60%"  stop-color="rgba(80,110,220,0.04)"/>
+          <stop offset="100%" stop-color="rgba(60,80,200,0)"/>
+        </radialGradient>
+        <radialGradient id="faceShadow" cx="50%" cy="50%" r="50%">
+          <stop offset="60%"  stop-color="rgba(0,0,0,0)"/>
+          <stop offset="100%" stop-color="rgba(0,0,15,0.55)"/>
+        </radialGradient>
+
+        <!-- Bezel rings -->
+        <linearGradient id="rimGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%"   stop-color="#5a6aae"/>
+          <stop offset="22%"  stop-color="#a0b0e8"/>
+          <stop offset="50%"  stop-color="#2a3668"/>
+          <stop offset="78%"  stop-color="#8898d8"/>
+          <stop offset="100%" stop-color="#5a6aae"/>
+        </linearGradient>
+        <linearGradient id="rimGradOuter" x1="0.15" y1="0" x2="0.85" y2="1">
+          <stop offset="0%"   stop-color="#7080c0"/>
+          <stop offset="35%"  stop-color="#b8c8f8"/>
+          <stop offset="65%"  stop-color="#1e2858"/>
+          <stop offset="100%" stop-color="#6070b8"/>
+        </linearGradient>
+        <!-- Gold accent ring -->
+        <linearGradient id="goldRing" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%"   stop-color="#c8a84a"/>
+          <stop offset="25%"  stop-color="#f0d880"/>
+          <stop offset="50%"  stop-color="#a07830"/>
+          <stop offset="75%"  stop-color="#e8c860"/>
+          <stop offset="100%" stop-color="#c8a84a"/>
+        </linearGradient>
+
+        <!-- Hand gradients - sword/lancet style -->
+        <linearGradient id="hourHandGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%"   stop-color="#4858a0"/>
+          <stop offset="30%"  stop-color="#c8d8ff"/>
+          <stop offset="50%"  stop-color="#ffffff"/>
+          <stop offset="70%"  stop-color="#c8d8ff"/>
+          <stop offset="100%" stop-color="#4858a0"/>
+        </linearGradient>
+        <linearGradient id="minuteHandGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%"   stop-color="#5868b0"/>
+          <stop offset="30%"  stop-color="#dce8ff"/>
+          <stop offset="50%"  stop-color="#ffffff"/>
+          <stop offset="70%"  stop-color="#dce8ff"/>
+          <stop offset="100%" stop-color="#5868b0"/>
+        </linearGradient>
+
+        <!-- Glow filters -->
+        <filter id="handGlow" x="-100%" y="-40%" width="300%" height="180%">
+          <feGaussianBlur stdDeviation="3.5" result="b"/>
+          <feColorMatrix in="b" type="matrix"
+            values="0.4 0 0.7 0 0.05  0.4 0.6 1 0 0.05  0.9 0.9 1 0 0.1  0 0 0 0.75 0" result="bc"/>
+          <feMerge><feMergeNode in="bc"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="secGlow" x="-160%" y="-30%" width="420%" height="160%">
+          <feGaussianBlur stdDeviation="3" result="b"/>
+          <feColorMatrix in="b" type="matrix"
+            values="0 0.2 1 0 0  0.5 0.8 1 0 0.1  1 1 1 0 0.1  0 0 0 1 0" result="bc"/>
+          <feMerge><feMergeNode in="bc"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="centerGlow" x="-250%" y="-250%" width="600%" height="600%">
+          <feGaussianBlur stdDeviation="4" result="b"/>
+          <feColorMatrix in="b" type="matrix"
+            values="0.5 0 1 0 0  0.5 0.7 1 0 0  1 1 1 0 0  0 0 0 0.8 0" result="bc"/>
+          <feMerge><feMergeNode in="bc"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="numGlow" x="-60%" y="-60%" width="220%" height="220%">
+          <feGaussianBlur stdDeviation="2" result="b"/>
+          <feColorMatrix in="b" type="matrix"
+            values="0.4 0 0.8 0 0  0.4 0.6 1 0 0  1 1 1 0 0  0 0 0 0.6 0" result="bc"/>
+          <feMerge><feMergeNode in="bc"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+
+        <clipPath id="faceClip"><circle cx="120" cy="120" r="110"/></clipPath>
+
+        <!-- Arc gradients -->
+        <linearGradient id="secArcGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%"   stop-color="#40d0ff"/>
+          <stop offset="100%" stop-color="#b0f0ff"/>
+        </linearGradient>
+        <linearGradient id="minArcGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%"   stop-color="#4060e0"/>
+          <stop offset="100%" stop-color="#8090f0"/>
+        </linearGradient>
+        <linearGradient id="hourArcGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%"   stop-color="#1e3090"/>
+          <stop offset="100%" stop-color="#4060c8"/>
+        </linearGradient>
+
+        <!-- Center jewel gradients -->
+        <radialGradient id="jewelOuter" cx="40%" cy="35%" r="65%">
+          <stop offset="0%"   stop-color="#8090d8"/>
+          <stop offset="50%"  stop-color="#303888"/>
+          <stop offset="100%" stop-color="#080e28"/>
+        </radialGradient>
+        <radialGradient id="jewelInner" cx="38%" cy="33%" r="60%">
+          <stop offset="0%"   stop-color="#d0d8ff"/>
+          <stop offset="40%"  stop-color="#7080c8"/>
+          <stop offset="100%" stop-color="#2030a0"/>
+        </radialGradient>
+        <radialGradient id="jewelShine" cx="30%" cy="28%" r="45%">
+          <stop offset="0%"   stop-color="rgba(255,255,255,0.95)"/>
+          <stop offset="100%" stop-color="rgba(200,220,255,0)"/>
+        </radialGradient>
+
+        <!-- Pulse filter -->
+        <filter id="pulseGlow" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="4" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <!-- ══ Outer bezel system ══ -->
+      <!-- Shadow ring behind bezel -->
+      <circle cx="120" cy="120" r="119" fill="none" stroke="rgba(0,0,0,0.6)" stroke-width="3"/>
+      <!-- Outermost dark separator -->
+      <circle cx="120" cy="120" r="118" fill="none" stroke="#080c1c" stroke-width="2"/>
+      <!-- Main bezel ring — gradient shimmer -->
+      <circle cx="120" cy="120" r="116" fill="none" stroke="url(#rimGradOuter)" stroke-width="4.5"/>
+      <!-- Gold accent hairline ring — the signature detail -->
+      <circle cx="120" cy="120" r="113.2" fill="none" stroke="url(#goldRing)" stroke-width="0.8" opacity="0.85"/>
+      <!-- Inner bezel shoulder -->
+      <circle cx="120" cy="120" r="112.5" fill="none" stroke="#0a0e20" stroke-width="1.5"/>
+
+      <!-- ══ Ambient pulse ring ══ -->
+      <circle id="ambientPulse" cx="120" cy="120" r="111.5" fill="none" stroke="rgba(80,110,220,0)" stroke-width="20"/>
+
+      <!-- ══ Face layers ══ -->
+      <!-- Deep base fill -->
+      <circle cx="120" cy="120" r="111" fill="url(#faceGrad)"/>
+      <!-- Guilloche texture overlay -->
+      <circle cx="120" cy="120" r="111" fill="url(#guilloche)" clip-path="url(#faceClip)" opacity="0.7"/>
+      <!-- Radial sheen -->
+      <circle cx="120" cy="120" r="111" fill="url(#faceSheen)" clip-path="url(#faceClip)"/>
+      <!-- Edge vignette -->
+      <circle cx="120" cy="120" r="111" fill="url(#faceShadow)" clip-path="url(#faceClip)"/>
+      <!-- Subtle top-left glass highlight arc -->
+      <ellipse cx="92" cy="68" rx="50" ry="22" fill="none" stroke="rgba(200,220,255,0.09)" stroke-width="16" clip-path="url(#faceClip)"/>
+      <!-- Inner bezel glow -->
+      <circle cx="120" cy="120" r="110" fill="none" stroke="rgba(90,120,240,0.22)" stroke-width="8"/>
+      <circle cx="120" cy="120" r="110" fill="none" stroke="url(#rimGrad)" stroke-width="1.8"/>
+
+      <!-- ══ Progress arcs ══ -->
+      <!-- Hour arc track -->
+      <circle cx="120" cy="120" r="109" fill="none" stroke="rgba(30,45,100,0.35)" stroke-width="3" stroke-linecap="round"/>
+      <circle id="hourArc" cx="120" cy="120" r="109" fill="none" stroke="url(#hourArcGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="0 685.0" transform="rotate(-90 120 120)" opacity="0.8"/>
+      <!-- Minute arc track -->
+      <circle cx="120" cy="120" r="103" fill="none" stroke="rgba(40,55,110,0.28)" stroke-width="1.2"/>
+      <circle cx="120" cy="120" r="103" fill="none" stroke="rgba(50,65,130,0.2)" stroke-width="3.5" stroke-linecap="round"/>
+      <circle id="minArc" cx="120" cy="120" r="103" fill="none" stroke="url(#minArcGrad)" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="0 647.1" transform="rotate(-90 120 120)" opacity="0.65"/>
+      <!-- Second arc track -->
+      <circle cx="120" cy="120" r="96" fill="none" stroke="rgba(40,55,120,0.18)" stroke-width="2.2"/>
+      <circle id="secArc" cx="120" cy="120" r="96" fill="none" stroke="url(#secArcGrad)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="0 603.2" transform="rotate(-90 120 120)"/>
+
+      <!-- ══ Tick marks (rendered by JS) ══ -->
+      <g id="ticks"></g>
+
+      <!-- ══ Roman numerals — larger, glowing ══ -->
+      <g font-family="Cormorant Garamond, serif" text-anchor="middle" dominant-baseline="central" filter="url(#numGlow)">
+        <text x="120" y="24"  font-size="17" font-weight="400" letter-spacing="2" fill="#c0d0ff" opacity="0.95">XII</text>
+        <text x="216" y="121" font-size="16" font-weight="400" fill="#8898d8" opacity="0.88">III</text>
+        <text x="120" y="218" font-size="16" font-weight="400" fill="#8898d8" opacity="0.88">VI</text>
+        <text x="24"  y="121" font-size="16" font-weight="400" fill="#8898d8" opacity="0.88">IX</text>
+      </g>
+
+      <!-- ══ Day-of-week dots ══ -->
+      <g id="dowDots"></g>
+
+      <!-- ══ Date subdial at 6 o'clock — enhanced ══ -->
+      <g id="dateSubdial">
+        <rect x="103" y="182" width="34" height="19" rx="5" fill="#05071a" stroke="url(#goldRing)" stroke-width="0.7" opacity="0.9"/>
+        <rect x="104" y="183" width="32" height="17" rx="4" fill="#07091c" stroke="rgba(100,130,220,0.35)" stroke-width="0.6"/>
+        <text id="dateDial" x="120" y="193" font-family="DM Mono, monospace" font-size="10" font-weight="300" fill="#a0b0e8" text-anchor="middle" dominant-baseline="central" letter-spacing="0.05em">—</text>
+      </g>
+
+      <!-- ══ Hands ══ -->
+      <!-- Hour hand — broadsword profile with chamfer -->
+      <g id="hourHand" filter="url(#handGlow)">
+        <!-- shadow -->
+        <polygon points="120,56 116.5,113 120,127 123.5,113" fill="rgba(0,10,40,0.5)" transform="translate(1.5,2)"/>
+        <!-- body -->
+        <polygon points="120,56 116.5,113 120,127 123.5,113" fill="url(#hourHandGrad)" opacity="0.97"/>
+        <!-- chamfer centerline highlight -->
+        <polygon points="120,58 119.1,113 120,114 120.9,113" fill="rgba(255,255,255,0.55)"/>
+        <!-- tip accent -->
+        <circle cx="120" cy="57" r="2" fill="rgba(220,235,255,0.6)"/>
+      </g>
+      <!-- Minute hand — longer rapier profile -->
+      <g id="minuteHand" filter="url(#handGlow)">
+        <!-- shadow -->
+        <polygon points="120,28 117,113 120,129 123,113" fill="rgba(0,10,40,0.5)" transform="translate(1.5,2)"/>
+        <!-- body -->
+        <polygon points="120,28 117,113 120,129 123,113" fill="url(#minuteHandGrad)" opacity="0.97"/>
+        <!-- chamfer centerline highlight -->
+        <polygon points="120,30 119.2,113 120,114 120.8,113" fill="rgba(255,255,255,0.62)"/>
+        <!-- tip accent -->
+        <circle cx="120" cy="29" r="1.8" fill="rgba(240,248,255,0.7)"/>
+      </g>
+      <!-- Second hand — counterweight design in icy cyan -->
+      <g id="secondHand" filter="url(#secGlow)">
+        <!-- tail counterweight (below center) -->
+        <line x1="120" y1="128" x2="120" y2="148" stroke="#20e8ff" stroke-width="3.5" stroke-linecap="round" opacity="0.9"/>
+        <circle cx="120" cy="144" r="4.5" fill="none" stroke="#20e8ff" stroke-width="1.5" opacity="0.7"/>
+        <!-- long needle -->
+        <line x1="120" y1="128" x2="120" y2="22" stroke="#a0f0ff" stroke-width="0.9" stroke-linecap="round"/>
+        <!-- bright tip -->
+        <circle cx="120" cy="22" r="2.5" fill="#e0faff"/>
+        <!-- thin glow strip -->
+        <line x1="120" y1="128" x2="120" y2="22" stroke="rgba(80,230,255,0.25)" stroke-width="3" stroke-linecap="round"/>
+      </g>
+
+      <!-- ══ Center jewel cap ══ -->
+      <!-- outer ring with glow -->
+      <circle cx="120" cy="120" r="9.5" fill="url(#jewelOuter)" stroke="url(#goldRing)" stroke-width="0.9" filter="url(#centerGlow)"/>
+      <!-- middle facet -->
+      <circle cx="120" cy="120" r="6.5" fill="url(#jewelInner)" stroke="rgba(180,200,255,0.4)" stroke-width="0.5"/>
+      <!-- inner gem -->
+      <circle cx="120" cy="120" r="4" fill="#c8d4ff"/>
+      <!-- shine specular -->
+      <circle cx="118" cy="118" r="1.8" fill="url(#jewelShine)" opacity="0.9"/>
+      <!-- tiny center point -->
+      <circle cx="120" cy="120" r="0.8" fill="rgba(255,255,255,0.9)"/>
+    </svg>
+  </div>
+
+  <div class="digital-block">
+    <div class="time-row">
+      <span id="h">00</span><span class="colon">:</span><span id="m">00</span><span class="colon">:</span><span id="s">00</span><span class="ampm" id="ampm">AM</span>
+    </div>
+    <div class="date-row" id="dateStr">—</div>
+    <div class="tz-row"   id="tzStr">—</div>
+    <div class="credit-row">made by Hansel</div>
+  </div>
+</div>
+
+<!-- Timezone Picker -->
+<div class="tz-picker">
+  <button class="tz-btn" id="tzToggleBtn">&#9670; Choose Timezone</button>
+  <div class="tz-panel" id="tzPanel">
+    <input class="tz-search" id="tzSearch" type="text" placeholder="Search city or timezone…" autocomplete="off" spellcheck="false"/>
+    <div class="tz-regions" id="tzRegions"></div>
+    <div class="tz-list"    id="tzList"></div>
+  </div>
+</div>
+
+<!-- Weather Picker -->
+<div class="weather-picker">
+  <button class="weather-btn" id="weatherToggleBtn">☁ Weather</button>
+  <div class="weather-panel" id="weatherPanel">
+    <div class="weather-option active" data-weather="snow">
+      <span class="w-icon">❄️</span>
+      <span class="w-label">Snow</span>
+    </div>
+    <div class="weather-option" data-weather="rain">
+      <span class="w-icon">🌧️</span>
+      <span class="w-label">Rain</span>
+    </div>
+    <div class="weather-option" data-weather="sunny">
+      <span class="w-icon">☀️</span>
+      <span class="w-label">Sunny</span>
+    </div>
+    <div class="weather-option" data-weather="cloudy">
+      <span class="w-icon">☁️</span>
+      <span class="w-label">Cloudy</span>
+    </div>
+    <div class="weather-option" data-weather="storm">
+      <span class="w-icon">⛈️</span>
+      <span class="w-label">Storm</span>
+    </div>
+    <div class="weather-option" data-weather="aurora">
+      <span class="w-icon">🌌</span>
+      <span class="w-label">Aurora</span>
+    </div>
+    <div class="weather-option" data-weather="fog">
+      <span class="w-icon">🌫️</span>
+      <span class="w-label">Fog</span>
+    </div>
+    <div class="weather-option" data-weather="clear">
+      <span class="w-icon">🌙</span>
+      <span class="w-label">Clear</span>
+    </div>
+    <div class="weather-option" data-weather="blizzard">
+      <span class="w-icon">🌨️</span>
+      <span class="w-label">Blizzard</span>
+    </div>
+    <div class="weather-option" data-weather="hail">
+      <span class="w-icon">🌩️</span>
+      <span class="w-label">Hail</span>
+    </div>
+    <div class="weather-option" data-weather="meteor">
+      <span class="w-icon">🌠</span>
+      <span class="w-label">Meteors</span>
+    </div>
+    <div class="weather-option" data-weather="rainbow">
+      <span class="w-icon">🌈</span>
+      <span class="w-label">Rainbow</span>
+    </div>
+    <div class="weather-option" data-weather="sandstorm">
+      <span class="w-icon">🌪️</span>
+      <span class="w-label">Sandstorm</span>
+    </div>
+    <div class="weather-option" data-weather="fireflies">
+      <span class="w-icon">✨</span>
+      <span class="w-label">Fireflies</span>
+    </div>
+    <div class="weather-option" data-weather="thundersnow">
+      <span class="w-icon">⛄</span>
+      <span class="w-label">Thundersnow</span>
+    </div>
+    <div class="weather-option" data-weather="petals">
+      <span class="w-icon">🌸</span>
+      <span class="w-label">Petals</span>
+    </div>
+    <div class="weather-option" data-weather="embers">
+      <span class="w-icon">🔥</span>
+      <span class="w-label">Embers</span>
+    </div>
+  </div>
+</div>
+
+<!-- Tool Row: Stopwatch · Countdown · World Clock -->
+<div class="tool-row" id="toolRow">
+
+  <!-- Stopwatch -->
+  <div style="position:relative">
+    <button class="tool-btn" id="swToggleBtn">⏱ Stopwatch</button>
+    <div class="tool-panel" id="swPanel">
+      <div id="swDisplay"><span id="swHMS">00:00</span><span id="swMs">.00</span></div>
+      <div class="sw-btns">
+        <button class="sw-btn go"  id="swStart">Start</button>
+        <button class="sw-btn stop" id="swStop" style="display:none">Stop</button>
+        <button class="sw-btn"     id="swLap"   style="display:none">Lap</button>
+        <button class="sw-btn"     id="swReset">Reset</button>
+      </div>
+      <div class="sw-laps" id="swLaps"></div>
+    </div>
+  </div>
+
+  <!-- Countdown -->
+  <div style="position:relative">
+    <button class="tool-btn" id="cdToggleBtn">⏳ Countdown</button>
+    <div class="tool-panel" id="cdPanel">
+      <div id="cdDisplay">00:00</div>
+      <div class="cd-inputs">
+        <input class="cd-input" id="cdMin" type="number" min="0" max="99" value="5" placeholder="mm"/>
+        <span class="cd-sep">:</span>
+        <input class="cd-input" id="cdSec" type="number" min="0" max="59" value="0" placeholder="ss"/>
+      </div>
+      <div class="cd-btns">
+        <button class="sw-btn go"   id="cdStart">Start</button>
+        <button class="sw-btn stop" id="cdStop"  style="display:none">Pause</button>
+        <button class="sw-btn"      id="cdReset">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- World Clock -->
+  <div style="position:relative">
+    <button class="tool-btn" id="wcToggleBtn">🌍 World Clock</button>
+    <div class="tool-panel" id="wcPanel" style="min-width:300px">
+      <div class="wc-title">World Clock</div>
+      <div class="wc-list" id="wcList"></div>
+      <div class="wc-add">
+        <select class="wc-select" id="wcSelect"></select>
+        <button class="wc-add-btn" id="wcAddBtn">+ Add</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Photo Background -->
+  <div style="position:relative">
+    <button class="tool-btn" id="photoToggleBtn">🖼 Background</button>
+    <div class="tool-panel" id="photoPanel" style="min-width:300px">
+      <div class="photo-panel-inner">
+        <div class="photo-slots" id="photoSlots"></div>
+        <label class="photo-upload-label" for="photoFileInput" id="photoUploadLabel">
+          📷 Upload Photo <span class="photo-count-badge" id="photoCountBadge">0 / 10</span>
+        </label>
+        <input type="file" id="photoFileInput" accept="image/*"/>
+        <div class="photo-slideshow-row">
+          <button class="photo-slideshow-btn" id="photoSlideshowBtn" title="Auto-cycle photos">▶ Slideshow</button>
+          <select class="photo-interval-select" id="photoIntervalSelect">
+            <option value="3000">3s</option>
+            <option value="5000" selected>5s</option>
+            <option value="10000">10s</option>
+            <option value="30000">30s</option>
+            <option value="60000">1m</option>
+          </select>
+        </div>
+        <div class="photo-dim-row">
+          <span class="photo-dim-label">Dim</span>
+          <input type="range" class="photo-dim-slider" id="photoDimSlider" min="0" max="80" value="40"/>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pomodoro -->
+  <div style="position:relative">
+    <button class="tool-btn" id="pomoToggleBtn">🍅 Pomodoro</button>
+    <div class="tool-panel" id="pomoPanel" style="min-width:280px">
+      <div class="pomo-label" id="pomoLabel">Focus</div>
+      <div class="pomo-display" id="pomoDisplay">25:00</div>
+      <div class="pomo-dots" id="pomoDots"></div>
+      <div class="pomo-presets">
+        <button class="pomo-preset active-preset" data-work="25" data-short="5" data-long="15">Classic 25/5</button>
+        <button class="pomo-preset" data-work="50" data-short="10" data-long="20">Deep 50/10</button>
+        <button class="pomo-preset" data-work="15" data-short="3" data-long="10">Quick 15/3</button>
+      </div>
+      <div class="sw-btns">
+        <button class="sw-btn go"   id="pomoStart">Start</button>
+        <button class="sw-btn stop" id="pomoStop"  style="display:none">Pause</button>
+        <button class="sw-btn"      id="pomoReset">Reset</button>
+        <button class="sw-btn"      id="pomoSkip">Skip</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alarm -->
+  <div style="position:relative">
+    <button class="tool-btn" id="alarmToggleBtn">🔔 Alarm</button>
+    <div class="tool-panel" id="alarmPanel" style="min-width:300px">
+      <div class="wc-title">Alarms</div>
+      <div class="alarm-list" id="alarmList"></div>
+      <div class="alarm-add-row">
+        <input type="time" class="alarm-time-input" id="alarmTimeInput"/>
+        <input type="text" class="alarm-note-input" id="alarmNoteInput" placeholder="Label…" maxlength="24"/>
+        <button class="alarm-add-btn" id="alarmAddBtn">+ Add</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Focus Mode -->
+  <div style="position:relative">
+    <button class="tool-btn" id="focusToggleBtn">🌙 Focus</button>
+  </div>
+
+</div>
+
+<script>
+// ── Tick marks — jewel-grade ──
+const tickG = document.getElementById('ticks');
+const SVG_NS = 'http://www.w3.org/2000/svg';
+for (let i = 0; i < 60; i++) {
+  const ang = (i/60)*2*Math.PI - Math.PI/2;
+  const isQ = i%15===0, isH = i%5===0;
+
+  if (isQ) {
+    // Quarter-hour: a diamond (rotated square) for a watchmaker touch
+    const r = 85;
+    const cx = 120 + r*Math.cos(ang), cy = 120 + r*Math.sin(ang);
+    const size = 3.8;
+    const diamond = document.createElementNS(SVG_NS,'polygon');
+    const pts = [
+      [cx, cy-size], [cx+size*0.55, cy], [cx, cy+size], [cx-size*0.55, cy]
+    ].map(p=>p.join(',')).join(' ');
+    diamond.setAttribute('points', pts);
+    diamond.setAttribute('fill','#c0d0ff');
+    diamond.setAttribute('opacity','0.92');
+    // rotate diamond to align with radius
+    diamond.setAttribute('transform',`rotate(${(i/60)*360},${cx},${cy})`);
+    tickG.appendChild(diamond);
+    // add a faint glow duplicate
+    const glow = diamond.cloneNode();
+    glow.setAttribute('fill','rgba(160,190,255,0.3)');
+    glow.setAttribute('transform',`rotate(${(i/60)*360},${cx},${cy}) scale(2.2)`);
+    // skip glow (too complex with scale around center); just do a brighter line instead
+    const ln2 = document.createElementNS(SVG_NS,'line');
+    const r1b=87, r2b=103;
+    ln2.setAttribute('x1', 120+r1b*Math.cos(ang)); ln2.setAttribute('y1', 120+r1b*Math.sin(ang));
+    ln2.setAttribute('x2', 120+r2b*Math.cos(ang)); ln2.setAttribute('y2', 120+r2b*Math.sin(ang));
+    ln2.setAttribute('stroke','rgba(180,200,255,0.15)'); ln2.setAttribute('stroke-width','5');
+    ln2.setAttribute('stroke-linecap','round');
+    tickG.appendChild(ln2);
+  } else {
+    const r1 = isH ? 88 : 95, r2 = 103;
+    const x1=120+r1*Math.cos(ang), y1=120+r1*Math.sin(ang);
+    const x2=120+r2*Math.cos(ang), y2=120+r2*Math.sin(ang);
+    const ln = document.createElementNS(SVG_NS,'line');
+    ln.setAttribute('x1',x1); ln.setAttribute('y1',y1);
+    ln.setAttribute('x2',x2); ln.setAttribute('y2',y2);
+    ln.setAttribute('stroke', isH ? '#6878c8' : '#2c3560');
+    ln.setAttribute('stroke-width', isH ? '2' : '1');
+    ln.setAttribute('stroke-linecap','round');
+    tickG.appendChild(ln);
+  }
+}
+
+const DAYS   = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+// Short Mon–Sun labels for day dots (week starts Monday for display)
+const DOW_LABELS = ['M','T','W','T','F','S','S']; // Mon=0…Sun=6
+const pad = n => String(n).padStart(2,'0');
+const rot = (id,deg) => document.getElementById(id).setAttribute('transform',`rotate(${deg},120,120)`);
+const secArc   = document.getElementById('secArc');
+const minArc   = document.getElementById('minArc');
+const hourArc  = document.getElementById('hourArc');
+const ARC_CIRC_SEC  = 2*Math.PI*96;   // r=96
+const ARC_CIRC_MIN  = 2*Math.PI*103;  // r=103
+const ARC_CIRC_HOUR = 2*Math.PI*109;  // r=109
+
+// ── Build day-of-week dots ──
+// 7 dots placed in a gentle arc near top of dial (between IX–XII–III)
+// Positioned on a small radius arc centered around y=46, spread horizontally
+(function buildDowDots() {
+  const g = document.getElementById('dowDots');
+  // Place 7 dots evenly on a small horizontal band at ~y=47, x: 79–161
+  const cx = 120, cy = 47, spread = 42;
+  for (let i = 0; i < 7; i++) {
+    const x = cx - spread + (spread*2/6)*i;
+    // dot background
+    const bg = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    bg.setAttribute('cx', x); bg.setAttribute('cy', cy); bg.setAttribute('r', '4.5');
+    bg.setAttribute('fill', 'rgba(20,26,60,0.7)');
+    bg.setAttribute('stroke', 'rgba(40,55,110,0.5)'); bg.setAttribute('stroke-width','0.8');
+    g.appendChild(bg);
+    // active dot (will be shown/hidden by JS)
+    const dot = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    dot.setAttribute('cx', x); dot.setAttribute('cy', cy); dot.setAttribute('r', '3');
+    dot.setAttribute('fill', 'rgba(100,130,255,0)');
+    dot.setAttribute('id', `dow${i}`);
+    g.appendChild(dot);
+    // label
+    const lbl = document.createElementNS('http://www.w3.org/2000/svg','text');
+    lbl.setAttribute('x', x); lbl.setAttribute('y', cy+0.5);
+    lbl.setAttribute('text-anchor','middle'); lbl.setAttribute('dominant-baseline','central');
+    lbl.setAttribute('font-family','Cormorant Garamond, serif');
+    lbl.setAttribute('font-size','4'); lbl.setAttribute('fill','rgba(60,80,140,0.8)');
+    lbl.setAttribute('id', `dowL${i}`);
+    lbl.textContent = DOW_LABELS[i];
+    g.appendChild(lbl);
+  }
+})();
+
+let currentTZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const localTZ = currentTZ;
+
+function getTimeInTZ(tz) {
+  const now = new Date();
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    hour: 'numeric', minute: 'numeric', second: 'numeric',
+    hour12: false, fractionalSecondDigits: 3
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(now).map(p=>[p.type,p.value]));
+  const h  = parseInt(parts.hour)   || 0;
+  const m  = parseInt(parts.minute) || 0;
+  const s  = parseInt(parts.second) || 0;
+  const ms = parseInt(parts.fractionalSecond||'0') * (parts.fractionalSecond?.length===1?100:parts.fractionalSecond?.length===2?10:1);
+
+  const dateFmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, weekday:'long', year:'numeric', month:'long', day:'numeric'
+  });
+  const dateParts = Object.fromEntries(dateFmt.formatToParts(now).map(p=>[p.type,p.value]));
+
+  // Get day-of-week index (0=Sun…6=Sat) in target TZ
+  const dowFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday:'short' });
+  const dowStr = dowFmt.format(now); // 'Mon','Tue', etc.
+  const dowMap = {Sun:6,Mon:0,Tue:1,Wed:2,Thu:3,Fri:4,Sat:5}; // map to Mon=0…Sun=6
+  const dowIdx = dowMap[dowStr.slice(0,3)] ?? 0;
+
+  const offsetMin = getTZOffsetMinutes(tz, now);
+  const sign = offsetMin>=0?'+':'−';
+  const oh = Math.abs(Math.floor(offsetMin/60)), om=Math.abs(offsetMin%60);
+  const offsetStr = `UTC${sign}${pad(oh)}:${pad(om)}`;
+
+  return { h, m, s, ms, weekday: dateParts.weekday, month: dateParts.month, day: dateParts.day, year: dateParts.year, offsetStr, dowIdx };
+}
+
+function getTZOffsetMinutes(tz, date) {
+  const utcDate = new Date(date.toLocaleString('en-US', {timeZone:'UTC'}));
+  const tzDate  = new Date(date.toLocaleString('en-US', {timeZone: tz}));
+  return Math.round((tzDate - utcDate) / 60000);
+}
+
+let _lastDowIdx = -1; // cache so we only redraw dots when day changes
+
+function tick() {
+  const t = getTimeInTZ(currentTZ);
+  const {h,m,s,ms,weekday,month,day,year,offsetStr,dowIdx} = t;
+
+  const h12 = h%12||12;
+  document.getElementById('h').textContent    = pad(h12);
+  document.getElementById('m').textContent    = pad(m);
+  document.getElementById('s').textContent    = pad(s);
+  document.getElementById('ampm').textContent = h<12?'AM':'PM';
+  document.getElementById('dateStr').textContent = `${weekday}, ${month} ${day}, ${year}`;
+  document.getElementById('tzStr').textContent   = `${currentTZ}  ·  ${offsetStr}`;
+
+  // ── Date subdial ──
+  document.getElementById('dateDial').textContent = day;
+
+  // ── Day-of-week dots (only update when day changes) ──
+  if (dowIdx !== _lastDowIdx) {
+    _lastDowIdx = dowIdx;
+    for (let i = 0; i < 7; i++) {
+      const active = i === dowIdx;
+      const dot  = document.getElementById(`dow${i}`);
+      const lbl  = document.getElementById(`dowL${i}`);
+      dot.setAttribute('fill', active ? 'rgba(110,140,255,0.9)' : 'rgba(100,130,255,0)');
+      dot.setAttribute('r', active ? '3.8' : '3');
+      lbl.setAttribute('fill', active ? 'rgba(180,200,255,0.95)' : 'rgba(60,80,140,0.8)');
+      lbl.setAttribute('font-size', active ? '4.5' : '4');
+    }
+  }
+
+  // ── Smooth fractional positions ──
+  const secF   = s + ms/1000;
+  const minF   = m + secF/60;
+  const hourF  = (h%12) + m/60 + s/3600;
+
+  const secDeg  = secF/60*360;
+  const minDeg  = minF/60*360;
+  const hourDeg = hourF/12*360;
+
+  // Smooth continuous rotation for all hands
+  rot('secondHand', secDeg);
+  rot('minuteHand', minDeg);
+  rot('hourHand',   hourDeg);
+
+  // ── Progress arcs ──
+  secArc.setAttribute('stroke-dasharray',  `${(secF/60)*ARC_CIRC_SEC}  ${ARC_CIRC_SEC}`);
+  minArc.setAttribute('stroke-dasharray',  `${(minF/60)*ARC_CIRC_MIN}  ${ARC_CIRC_MIN}`);
+  hourArc.setAttribute('stroke-dasharray', `${(hourF/12)*ARC_CIRC_HOUR} ${ARC_CIRC_HOUR}`);
+
+  // ── Ambient pulse — gentle breathe synced to second ──
+  const breathe = 0.5 + 0.5 * Math.sin(secF * Math.PI * 2); // 0→1→0 each second
+  const glowA = 0.03 + breathe * 0.055; // opacity 0.03 – 0.085, very subtle
+  document.getElementById('ambientPulse').setAttribute('stroke', `rgba(90,120,240,${glowA.toFixed(3)})`);
+}
+tick();
+setInterval(tick, 50);
+
+// ── Timezone data ──
+const TZ_LIST = [
+  {tz:'America/New_York',     label:'New York',        region:'Americas'},
+  {tz:'America/Chicago',      label:'Chicago',         region:'Americas'},
+  {tz:'America/Denver',       label:'Denver',          region:'Americas'},
+  {tz:'America/Los_Angeles',  label:'Los Angeles',     region:'Americas'},
+  {tz:'America/Anchorage',    label:'Anchorage',       region:'Americas'},
+  {tz:'Pacific/Honolulu',     label:'Honolulu',        region:'Americas'},
+  {tz:'America/Toronto',      label:'Toronto',         region:'Americas'},
+  {tz:'America/Vancouver',    label:'Vancouver',       region:'Americas'},
+  {tz:'America/Mexico_City',  label:'Mexico City',     region:'Americas'},
+  {tz:'America/Sao_Paulo',    label:'São Paulo',       region:'Americas'},
+  {tz:'America/Buenos_Aires', label:'Buenos Aires',    region:'Americas'},
+  {tz:'America/Bogota',       label:'Bogotá',          region:'Americas'},
+  {tz:'America/Lima',         label:'Lima',            region:'Americas'},
+  {tz:'America/Santiago',     label:'Santiago',        region:'Americas'},
+  {tz:'America/Caracas',      label:'Caracas',         region:'Americas'},
+  {tz:'Europe/London',        label:'London',          region:'Europe'},
+  {tz:'Europe/Paris',         label:'Paris',           region:'Europe'},
+  {tz:'Europe/Berlin',        label:'Berlin',          region:'Europe'},
+  {tz:'Europe/Rome',          label:'Rome',            region:'Europe'},
+  {tz:'Europe/Madrid',        label:'Madrid',          region:'Europe'},
+  {tz:'Europe/Amsterdam',     label:'Amsterdam',       region:'Europe'},
+  {tz:'Europe/Stockholm',     label:'Stockholm',       region:'Europe'},
+  {tz:'Europe/Oslo',          label:'Oslo',            region:'Europe'},
+  {tz:'Europe/Helsinki',      label:'Helsinki',        region:'Europe'},
+  {tz:'Europe/Warsaw',        label:'Warsaw',          region:'Europe'},
+  {tz:'Europe/Prague',        label:'Prague',          region:'Europe'},
+  {tz:'Europe/Vienna',        label:'Vienna',          region:'Europe'},
+  {tz:'Europe/Zurich',        label:'Zurich',          region:'Europe'},
+  {tz:'Europe/Lisbon',        label:'Lisbon',          region:'Europe'},
+  {tz:'Europe/Athens',        label:'Athens',          region:'Europe'},
+  {tz:'Europe/Bucharest',     label:'Bucharest',       region:'Europe'},
+  {tz:'Europe/Kiev',          label:'Kyiv',            region:'Europe'},
+  {tz:'Europe/Moscow',        label:'Moscow',          region:'Europe'},
+  {tz:'Asia/Dubai',           label:'Dubai',           region:'Asia'},
+  {tz:'Asia/Karachi',         label:'Karachi',         region:'Asia'},
+  {tz:'Asia/Kolkata',         label:'Mumbai / Delhi',  region:'Asia'},
+  {tz:'Asia/Dhaka',           label:'Dhaka',           region:'Asia'},
+  {tz:'Asia/Bangkok',         label:'Bangkok',         region:'Asia'},
+  {tz:'Asia/Singapore',       label:'Singapore',       region:'Asia'},
+  {tz:'Asia/Hong_Kong',       label:'Hong Kong',       region:'Asia'},
+  {tz:'Asia/Shanghai',        label:'Shanghai / Beijing',region:'Asia'},
+  {tz:'Asia/Taipei',          label:'Taipei',          region:'Asia'},
+  {tz:'Asia/Tokyo',           label:'Tokyo',           region:'Asia'},
+  {tz:'Asia/Seoul',           label:'Seoul',           region:'Asia'},
+  {tz:'Asia/Jakarta',         label:'Jakarta',         region:'Asia'},
+  {tz:'Asia/Riyadh',          label:'Riyadh',          region:'Asia'},
+  {tz:'Asia/Tehran',          label:'Tehran',          region:'Asia'},
+  {tz:'Asia/Tashkent',        label:'Tashkent',        region:'Asia'},
+  {tz:'Asia/Almaty',          label:'Almaty',          region:'Asia'},
+  {tz:'Asia/Kathmandu',       label:'Kathmandu',       region:'Asia'},
+  {tz:'Africa/Cairo',         label:'Cairo',           region:'Africa'},
+  {tz:'Africa/Lagos',         label:'Lagos',           region:'Africa'},
+  {tz:'Africa/Nairobi',       label:'Nairobi',         region:'Africa'},
+  {tz:'Africa/Johannesburg',  label:'Johannesburg',    region:'Africa'},
+  {tz:'Africa/Casablanca',    label:'Casablanca',      region:'Africa'},
+  {tz:'Africa/Accra',         label:'Accra',           region:'Africa'},
+  {tz:'Australia/Sydney',     label:'Sydney',          region:'Pacific'},
+  {tz:'Australia/Melbourne',  label:'Melbourne',       region:'Pacific'},
+  {tz:'Australia/Perth',      label:'Perth',           region:'Pacific'},
+  {tz:'Pacific/Auckland',     label:'Auckland',        region:'Pacific'},
+  {tz:'Pacific/Fiji',         label:'Fiji',            region:'Pacific'},
+];
+
+const REGIONS = ['All','Americas','Europe','Asia','Africa','Pacific'];
+let activeRegion = 'All';
+let searchQuery  = '';
+
+const regionsEl = document.getElementById('tzRegions');
+REGIONS.forEach(r => {
+  const btn = document.createElement('button');
+  btn.className = 'tz-region-btn' + (r==='All'?' active':'');
+  btn.textContent = r;
+  btn.addEventListener('click', () => {
+    activeRegion = r;
+    document.querySelectorAll('.tz-region-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    renderList();
+  });
+  regionsEl.appendChild(btn);
+});
+
+document.getElementById('tzSearch').addEventListener('input', e => {
+  searchQuery = e.target.value.toLowerCase();
+  renderList();
+});
+
+function getOffset(tz) { return getTZOffsetMinutes(tz, new Date()); }
+
+function renderList() {
+  const list = document.getElementById('tzList');
+  list.innerHTML = '';
+  const filtered = TZ_LIST.filter(item => {
+    const matchRegion = activeRegion==='All' || item.region===activeRegion;
+    const matchSearch = !searchQuery ||
+      item.label.toLowerCase().includes(searchQuery) ||
+      item.tz.toLowerCase().includes(searchQuery);
+    return matchRegion && matchSearch;
+  });
+
+  filtered.forEach(item => {
+    const off = getOffset(item.tz);
+    const sign = off>=0?'+':'−';
+    const oh = Math.abs(Math.floor(off/60)), om=Math.abs(off%60);
+    const offStr = `UTC${sign}${pad(oh)}:${pad(om)}`;
+
+    const div = document.createElement('div');
+    div.className = 'tz-item' + (item.tz===currentTZ?' selected':'');
+    div.innerHTML = `
+      <span class="tz-item-name">${item.label}${item.tz===localTZ?'<span class="local-badge">LOCAL</span>':''}</span>
+      <span class="tz-item-offset">${offStr}</span>`;
+    div.addEventListener('click', () => {
+      currentTZ = item.tz;
+      document.querySelectorAll('.tz-item').forEach(el=>el.classList.remove('selected'));
+      div.classList.add('selected');
+      document.getElementById('tzToggleBtn').textContent = `◈ ${item.label}`;
+      closePanel();
+      tick();
+    });
+    list.appendChild(div);
+  });
+
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.style.cssText='color:#2a3060;font-size:0.85rem;text-align:center;padding:1rem;letter-spacing:0.1em;';
+    empty.textContent='No results';
+    list.appendChild(empty);
+  }
+}
+
+renderList();
+
+const panel = document.getElementById('tzPanel');
+
+// ── Weather System (declared early — referenced in tzToggleBtn handler below) ──
+const weatherPanelEl = document.getElementById('weatherPanel');
+const weatherToggleBtn = document.getElementById('weatherToggleBtn');
+
+document.getElementById('tzToggleBtn').addEventListener('click', () => {
+  panel.classList.toggle('open');
+  weatherPanelEl.classList.remove('open');
+  if (panel.classList.contains('open')) {
+    document.getElementById('tzSearch').focus();
+    setTimeout(()=>{
+      const sel = panel.querySelector('.tz-item.selected');
+      if(sel) sel.scrollIntoView({block:'nearest'});
+    }, 50);
+  }
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.tz-picker') && !e.target.closest('.weather-picker')) {
+    closePanel();
+    closeWeatherPanel();
+  }
+});
+
+function closePanel() { panel.classList.remove('open'); }
+
+// ── Weather System ──
+const WEATHER_CONFIG = {
+  snow: {
+    bg: '#060914',
+    aurora: `radial-gradient(ellipse 80% 50% at 50% 0%, rgba(30,50,120,0.55) 0%, transparent 70%),
+             radial-gradient(ellipse 60% 40% at 20% 80%, rgba(20,40,100,0.35) 0%, transparent 60%),
+             radial-gradient(ellipse 50% 60% at 80% 60%, rgba(50,30,110,0.25) 0%, transparent 60%)`,
+    label: '❄ Snow',
+  },
+  rain: {
+    bg: '#060b10',
+    aurora: `radial-gradient(ellipse 100% 60% at 50% 0%, rgba(15,30,50,0.85) 0%, transparent 70%),
+             radial-gradient(ellipse 80% 50% at 30% 50%, rgba(10,25,45,0.5) 0%, transparent 60%)`,
+    label: '🌧 Rain',
+  },
+  sunny: {
+    bg: '#080b1a',
+    aurora: `radial-gradient(ellipse 70% 50% at 75% 10%, rgba(120,80,10,0.45) 0%, transparent 65%),
+             radial-gradient(ellipse 50% 40% at 60% 20%, rgba(160,100,20,0.25) 0%, transparent 55%),
+             radial-gradient(ellipse 80% 60% at 50% 0%, rgba(80,50,5,0.35) 0%, transparent 60%)`,
+    label: '☀ Sunny',
+  },
+  cloudy: {
+    bg: '#08090f',
+    aurora: `radial-gradient(ellipse 100% 50% at 50% 0%, rgba(30,35,55,0.7) 0%, transparent 70%),
+             radial-gradient(ellipse 70% 40% at 20% 60%, rgba(25,30,50,0.4) 0%, transparent 55%)`,
+    label: '☁ Cloudy',
+  },
+  storm: {
+    bg: '#030408',
+    aurora: `radial-gradient(ellipse 100% 60% at 50% 0%, rgba(20,15,50,0.9) 0%, transparent 70%),
+             radial-gradient(ellipse 80% 50% at 30% 40%, rgba(15,10,45,0.6) 0%, transparent 60%)`,
+    label: '⛈ Storm',
+  },
+  aurora: {
+    bg: '#030810',
+    aurora: `radial-gradient(ellipse 100% 60% at 50% 0%, rgba(0,80,60,0.6) 0%, transparent 65%),
+             radial-gradient(ellipse 60% 50% at 20% 30%, rgba(40,0,100,0.5) 0%, transparent 60%),
+             radial-gradient(ellipse 50% 40% at 80% 20%, rgba(0,100,80,0.4) 0%, transparent 55%),
+             radial-gradient(ellipse 70% 60% at 60% 50%, rgba(80,0,120,0.3) 0%, transparent 60%)`,
+    label: '🌌 Aurora',
+  },
+  fog: {
+    bg: '#0a0c12',
+    aurora: `radial-gradient(ellipse 120% 70% at 50% 50%, rgba(50,55,70,0.5) 0%, transparent 70%),
+             radial-gradient(ellipse 80% 50% at 20% 20%, rgba(40,45,60,0.35) 0%, transparent 55%)`,
+    label: '🌫 Fog',
+  },
+  clear: {
+    bg: '#03040c',
+    aurora: `radial-gradient(ellipse 60% 40% at 50% 0%, rgba(10,15,60,0.4) 0%, transparent 65%),
+             radial-gradient(ellipse 40% 30% at 80% 10%, rgba(30,10,80,0.25) 0%, transparent 50%)`,
+    label: '🌙 Clear',
+  },
+  blizzard: {
+    bg: '#04070f',
+    aurora: `radial-gradient(ellipse 100% 60% at 50% 0%, rgba(80,100,180,0.6) 0%, transparent 70%),
+             radial-gradient(ellipse 80% 50% at 20% 50%, rgba(60,80,160,0.4) 0%, transparent 60%),
+             radial-gradient(ellipse 60% 40% at 80% 30%, rgba(100,120,200,0.3) 0%, transparent 55%)`,
+    label: '🌨 Blizzard',
+  },
+  hail: {
+    bg: '#040509',
+    aurora: `radial-gradient(ellipse 100% 60% at 50% 0%, rgba(30,20,70,0.9) 0%, transparent 70%),
+             radial-gradient(ellipse 80% 50% at 30% 40%, rgba(20,15,60,0.6) 0%, transparent 60%)`,
+    label: '🌩 Hail',
+  },
+  meteor: {
+    bg: '#02030a',
+    aurora: `radial-gradient(ellipse 60% 40% at 50% 0%, rgba(8,12,50,0.5) 0%, transparent 65%),
+             radial-gradient(ellipse 40% 35% at 70% 15%, rgba(60,20,100,0.3) 0%, transparent 55%),
+             radial-gradient(ellipse 50% 30% at 20% 10%, rgba(20,10,70,0.35) 0%, transparent 50%)`,
+    label: '🌠 Meteors',
+  },
+  rainbow: {
+    bg: '#060810',
+    aurora: `radial-gradient(ellipse 120% 50% at 50% 0%, rgba(40,60,120,0.5) 0%, transparent 60%),
+             radial-gradient(ellipse 80% 40% at 30% 20%, rgba(20,60,40,0.35) 0%, transparent 55%),
+             radial-gradient(ellipse 70% 40% at 70% 15%, rgba(80,40,20,0.3) 0%, transparent 50%)`,
+    label: '🌈 Rainbow',
+  },
+  sandstorm: {
+    bg: '#0d0a04',
+    aurora: `radial-gradient(ellipse 120% 70% at 50% 50%, rgba(90,55,10,0.65) 0%, transparent 70%),
+             radial-gradient(ellipse 80% 50% at 20% 60%, rgba(70,40,5,0.45) 0%, transparent 60%),
+             radial-gradient(ellipse 60% 40% at 80% 40%, rgba(110,65,15,0.35) 0%, transparent 55%)`,
+    label: '🌪 Sandstorm',
+  },
+  fireflies: {
+    bg: '#020a04',
+    aurora: `radial-gradient(ellipse 80% 60% at 50% 80%, rgba(10,50,10,0.5) 0%, transparent 65%),
+             radial-gradient(ellipse 60% 40% at 20% 70%, rgba(5,40,15,0.35) 0%, transparent 55%),
+             radial-gradient(ellipse 50% 50% at 80% 60%, rgba(15,45,10,0.3) 0%, transparent 50%)`,
+    label: '✨ Fireflies',
+  },
+  thundersnow: {
+    bg: '#03050d',
+    aurora: `radial-gradient(ellipse 100% 60% at 50% 0%, rgba(60,80,160,0.7) 0%, transparent 70%),
+             radial-gradient(ellipse 80% 50% at 20% 40%, rgba(40,60,140,0.5) 0%, transparent 60%),
+             radial-gradient(ellipse 60% 50% at 80% 30%, rgba(80,100,180,0.35) 0%, transparent 55%)`,
+    label: '⛄ Thundersnow',
+  },
+  petals: {
+    bg: '#090608',
+    aurora: `radial-gradient(ellipse 80% 50% at 50% 0%, rgba(80,20,50,0.45) 0%, transparent 65%),
+             radial-gradient(ellipse 60% 40% at 30% 20%, rgba(60,10,40,0.3) 0%, transparent 55%),
+             radial-gradient(ellipse 70% 50% at 70% 10%, rgba(90,25,55,0.25) 0%, transparent 55%)`,
+    label: '🌸 Petals',
+  },
+  embers: {
+    bg: '#0a0402',
+    aurora: `radial-gradient(ellipse 100% 70% at 50% 100%, rgba(120,30,5,0.7) 0%, transparent 65%),
+             radial-gradient(ellipse 80% 50% at 30% 80%, rgba(100,20,0,0.5) 0%, transparent 55%),
+             radial-gradient(ellipse 60% 40% at 70% 70%, rgba(140,40,5,0.35) 0%, transparent 50%)`,
+    label: '🔥 Embers',
+  },
+};
+
+let currentWeather = 'snow';
+
+function applyWeather(name) {
+  const cfg = WEATHER_CONFIG[name];
+  if (!cfg) return;
+  currentWeather = name;
+  document.body.style.background = cfg.bg;
+  document.getElementById('auroraEl').style.background = cfg.aurora;
+  weatherToggleBtn.textContent = cfg.label;
+
+  document.querySelectorAll('.weather-option').forEach(el => {
+    el.classList.toggle('active', el.dataset.weather === name);
+  });
+
+  // Rebuild particles for new weather
+  initParticles();
+}
+
+document.querySelectorAll('.weather-option').forEach(opt => {
+  opt.addEventListener('click', () => {
+    applyWeather(opt.dataset.weather);
+    closeWeatherPanel();
+  });
+});
+
+weatherToggleBtn.addEventListener('click', () => {
+  weatherPanelEl.classList.toggle('open');
+  panel.classList.remove('open');
+});
+
+function closeWeatherPanel() { weatherPanelEl.classList.remove('open'); }
+
+// ── Particle Canvas ──
+const canvas = document.getElementById('snowCanvas');
+const ctx    = canvas.getContext('2d');
+let W = canvas.width  = window.innerWidth;
+let H = canvas.height = window.innerHeight;
+window.addEventListener('resize', ()=>{ W=canvas.width=window.innerWidth; H=canvas.height=window.innerHeight; initParticles(); });
+
+let windTime = 0;
+function windAt(x,y,t) {
+  return Math.sin(x*0.003+t*0.4)*0.6+Math.sin(y*0.005+t*0.25)*0.4+Math.sin((x+y)*0.002+t*0.6)*0.3;
+}
+
+let particles = [];
+
+// ── Particle counts (tuned for perf) ──
+const COUNTS = { snow:120, rain:140, storm:140, sunny:35, cloudy:12, aurora:18, fog:12, clear:70, blizzard:220, hail:100, meteor:40, rainbow:8, sandstorm:180, fireflies:45, thundersnow:130, petals:80, embers:90 };
+
+function initParticles() {
+  particles = [];
+  const w = currentWeather;
+  const n = COUNTS[w] || 0;
+  if (w==='snow') {
+    // distribute across 3 layers ~30/50/20
+    for(let i=0;i<36;i++) particles.push(spawnSnow(0,true));
+    for(let i=0;i<60;i++) particles.push(spawnSnow(1,true));
+    for(let i=0;i<24;i++) particles.push(spawnSnow(2,true));
+  } else if (w==='rain'||w==='storm') {
+    for(let i=0;i<n;i++) particles.push(spawnRain(true,w==='storm'));
+  } else if (w==='sunny') {
+    for(let i=0;i<n;i++) particles.push(spawnDust(true));
+  } else if (w==='cloudy') {
+    for(let i=0;i<n;i++) particles.push(spawnCloud(true));
+  } else if (w==='aurora') {
+    for(let i=0;i<n;i++) particles.push(spawnAurora(true));
+  } else if (w==='fog') {
+    for(let i=0;i<n;i++) particles.push(spawnFog(true));
+  } else if (w==='clear') {
+    for(let i=0;i<n;i++) particles.push(spawnStar(true));
+  } else if (w==='blizzard') {
+    for(let i=0;i<66;i++) particles.push(spawnSnow(0,true));
+    for(let i=0;i<110;i++) particles.push(spawnSnow(1,true));
+    for(let i=0;i<44;i++) particles.push(spawnSnow(2,true));
+  } else if (w==='hail') {
+    for(let i=0;i<n;i++) particles.push(spawnHail(true));
+  } else if (w==='meteor') {
+    for(let i=0;i<n;i++) particles.push(spawnMeteor(true));
+  } else if (w==='rainbow') {
+    for(let i=0;i<70;i++) particles.push(spawnStar(true));
+    for(let i=0;i<n;i++) particles.push(spawnRainbowArc(true));
+  } else if (w==='sandstorm') {
+    for(let i=0;i<n;i++) particles.push(spawnSand(true));
+  } else if (w==='fireflies') {
+    for(let i=0;i<30;i++) particles.push(spawnStar(true));
+    for(let i=0;i<n;i++) particles.push(spawnFirefly(true));
+  } else if (w==='thundersnow') {
+    for(let i=0;i<39;i++) particles.push(spawnSnow(0,true));
+    for(let i=0;i<65;i++) particles.push(spawnSnow(1,true));
+    for(let i=0;i<26;i++) particles.push(spawnSnow(2,true));
+  } else if (w==='petals') {
+    for(let i=0;i<30;i++) particles.push(spawnStar(true));
+    for(let i=0;i<n;i++) particles.push(spawnPetal(true));
+  } else if (w==='embers') {
+    for(let i=0;i<n;i++) particles.push(spawnEmber(true));
+  }
+}
+
+// Snow – no per-particle blur; layer 0 uses lower opacity instead
+const SL=[[36,.5,1.2,.25,.55,.05,.12],[60,1.2,2.2,.45,.90,.14,.32],[24,2.2,3.8,.80,1.40,.30,.55]];
+function spawnSnow(layer,scatter=false){
+  const[,rMin,rMax,sMin,sMax,oMin,oMax]=SL[layer];
+  const r=rMin+Math.random()*(rMax-rMin);
+  return{type:'snow',x:Math.random()*W,y:scatter?Math.random()*H:-r*2,r,layer,
+    vy:sMin+Math.random()*(sMax-sMin),vx:(Math.random()-.5)*.3,
+    phase:Math.random()*Math.PI*2,phaseSpeed:.008+Math.random()*.012,
+    swayAmp:.3+Math.random()*.5,opacity:oMin+Math.random()*(oMax-oMin),
+    angle:Math.random()*Math.PI*2,spin:(Math.random()-.5)*.04};
+}
+
+function spawnRain(scatter=false,heavy=false){
+  return{type:'rain',x:Math.random()*W,y:scatter?Math.random()*H:-20,
+    len:heavy?16+Math.random()*10:9+Math.random()*8,
+    speed:heavy?16+Math.random()*8:11+Math.random()*7,
+    opacity:heavy?.22+Math.random()*.28:.12+Math.random()*.2,
+    width:heavy?1.1+Math.random()*.5:.6+Math.random()*.4,
+    sinA:Math.sin(heavy?.2:.1),cosA:Math.cos(heavy?.2:.1),heavy};
+}
+
+function spawnDust(scatter=false){
+  return{type:'dust',x:Math.random()*W,y:scatter?Math.random()*H:H+10,
+    r:1+Math.random()*2,vy:-(0.07+Math.random()*0.15),vx:(Math.random()-.5)*.12,
+    opacity:0.05+Math.random()*0.14,phase:Math.random()*Math.PI*2,phaseSpeed:0.004+Math.random()*.007};
+}
+
+function spawnCloud(scatter=false){
+  return{type:'cloud',x:scatter?Math.random()*W:-200,y:Math.random()*.5*H,
+    rx:100+Math.random()*140,ry:35+Math.random()*45,
+    speed:0.06+Math.random()*.12,opacity:0.04+Math.random()*.06};
+}
+
+function spawnAurora(scatter=false){
+  return{type:'aurora',x:Math.random()*W,y:scatter?Math.random()*(H*.6):-80,
+    rx:120+Math.random()*180,ry:100+Math.random()*140,
+    vy:0.04+Math.random()*.08,vx:(Math.random()-.5)*.08,
+    opacity:0.04+Math.random()*.09,
+    hue:Math.random()<.5?150+Math.random()*40:260+Math.random()*50,
+    phase:Math.random()*Math.PI*2,phaseSpeed:0.002+Math.random()*.005};
+}
+
+function spawnFog(scatter=false){
+  return{type:'fog',x:scatter?(Math.random()-.2)*W:-280,y:(.2+Math.random()*.7)*H,
+    rx:160+Math.random()*200,ry:50+Math.random()*80,
+    speed:0.03+Math.random()*.08,opacity:0.03+Math.random()*.05};
+}
+
+function spawnStar(scatter=false){
+  return{type:'star',x:Math.random()*W,y:scatter?Math.random()*H:Math.random()*(H*.7),
+    r:.3+Math.random()*1.1,opacity:.2+Math.random()*.55,
+    phase:Math.random()*Math.PI*2,phaseSpeed:.002+Math.random()*.007,twinkle:Math.random()>.55};
+}
+
+function spawnHail(scatter=false){
+  return{type:'hail',x:Math.random()*W,y:scatter?Math.random()*H:-20,
+    r:1.8+Math.random()*2.2,
+    speed:18+Math.random()*10,
+    opacity:.55+Math.random()*.35,
+    sinA:Math.sin(.15),cosA:Math.cos(.15)};
+}
+
+function spawnMeteor(scatter=false){
+  const side = Math.random()<.5;
+  return{type:'meteor',
+    x:scatter?Math.random()*W:(side?-50:W+50),
+    y:scatter?Math.random()*(H*.6):-30,
+    len:60+Math.random()*80,
+    speed:7+Math.random()*7,
+    angle:Math.PI*.22+Math.random()*.12,
+    opacity:.0,maxOpacity:.5+Math.random()*.4,
+    life:0,maxLife:60+Math.random()*60,
+    trail:[]};
+}
+
+function spawnRainbowArc(scatter=false){
+  return{type:'rainbow',
+    cx:(.2+Math.random()*.6)*W,
+    cy:(.4+Math.random()*.4)*H,
+    rx:180+Math.random()*200,
+    ry:60+Math.random()*100,
+    opacity:0,targetOpacity:.06+Math.random()*.06,
+    phase:Math.random()*Math.PI*2,phaseSpeed:.002+Math.random()*.003};
+}
+
+function spawnSand(scatter=false){
+  return{type:'sand',
+    x:scatter?Math.random()*W:-10,
+    y:scatter?Math.random()*H:Math.random()*H,
+    r:1+Math.random()*2.5,
+    speed:4+Math.random()*7,
+    vy:(Math.random()-.5)*1.2,
+    opacity:0.12+Math.random()*0.25,
+    phase:Math.random()*Math.PI*2,
+    phaseSpeed:0.01+Math.random()*0.02,
+    hue:20+Math.random()*20};
+}
+
+function spawnFirefly(scatter=false){
+  return{type:'firefly',
+    x:Math.random()*W,
+    y:scatter?(H*.3+Math.random()*(H*.6)):H+10,
+    r:1.5+Math.random()*2,
+    vx:(Math.random()-.5)*.5,
+    vy:-(0.1+Math.random()*.25),
+    opacity:0,targetOpacity:.5+Math.random()*.5,
+    phase:Math.random()*Math.PI*2,
+    phaseSpeed:.02+Math.random()*.04,
+    glowR:8+Math.random()*10,
+    life:0, maxLife:120+Math.random()*200,
+    hue:80+Math.random()*40};
+}
+
+function spawnPetal(scatter=false){
+  const side = Math.random()<.3;
+  return{type:'petal',
+    x:scatter?Math.random()*W:(side?-20:Math.random()*W),
+    y:scatter?Math.random()*H:-20,
+    r:2.5+Math.random()*3,
+    vx:.4+Math.random()*.8,
+    vy:.4+Math.random()*.9,
+    spin:(Math.random()-.5)*.07,
+    angle:Math.random()*Math.PI*2,
+    phase:Math.random()*Math.PI*2,
+    phaseSpeed:.015+Math.random()*.025,
+    swayAmp:1.2+Math.random()*1.5,
+    opacity:.35+Math.random()*.55,
+    hue:330+Math.random()*30};
+}
+
+function spawnEmber(scatter=false){
+  return{type:'ember',
+    x:scatter?Math.random()*W:(W*.2+Math.random()*W*.6),
+    y:scatter?Math.random()*H:H+10,
+    r:1+Math.random()*2,
+    vx:(Math.random()-.5)*1.2,
+    vy:-(0.5+Math.random()*1.5),
+    phase:Math.random()*Math.PI*2,
+    phaseSpeed:.02+Math.random()*.04,
+    opacity:0.4+Math.random()*.5,
+    life:0,maxLife:80+Math.random()*120,
+    hue:10+Math.random()*30};
+}
+
+// ── Gradient cache (position-independent, keyed by radius) ──
+const snowGradCache=new Map();
+function getSnowGrad(r){
+  const k=Math.round(r*4);
+  if(snowGradCache.has(k))return snowGradCache.get(k);
+  const g=ctx.createRadialGradient(0,0,0,0,0,r);
+  g.addColorStop(0,'rgba(220,235,255,1)');g.addColorStop(.4,'rgba(190,210,255,.75)');g.addColorStop(1,'rgba(160,190,255,0)');
+  snowGradCache.set(k,g);return g;
+}
+
+// ── Lightning ──
+let lightningFlash=0, lightningTimer=0;
+let boltPath=null;
+function newBolt(){
+  boltPath=[];
+  let bx=.2*W+Math.random()*.6*W, by=0;
+  for(let i=0;i<6;i++){bx+=(Math.random()-.5)*70; by+=H/6; boltPath.push([bx,by]);}
+}
+
+let last=performance.now();
+
+function drawParticles(now){
+  const dt=Math.min((now-last)/16.67,3); last=now;
+  windTime+=.007*dt;
+  ctx.clearRect(0,0,W,H);
+
+  // ── Storm lightning (no shadowBlur — too expensive) ──
+  if(currentWeather==='storm'){
+    lightningTimer-=dt;
+    if(lightningTimer<=0){lightningTimer=200+Math.random()*280; lightningFlash=8+Math.random()*5; newBolt();}
+    if(lightningFlash>0){
+      lightningFlash-=dt;
+      const a=Math.max(0,lightningFlash/13)*.15;
+      ctx.fillStyle=`rgba(200,220,255,${a})`;ctx.fillRect(0,0,W,H);
+      if(boltPath&&lightningFlash>3){
+        ctx.strokeStyle=`rgba(200,220,255,${Math.min(1,lightningFlash/8)*.6})`;
+        ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(boltPath[0][0]-70,0);
+        for(const [bx,by] of boltPath) ctx.lineTo(bx,by);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // ── Snow / Blizzard ──
+  if(currentWeather==='snow'||currentWeather==='blizzard'||currentWeather==='thundersnow'){
+    const isBlizzard = currentWeather==='blizzard';
+    const isThundersnow = currentWeather==='thundersnow';
+    for(const p of particles){
+      const ws=p.layer===0?.55:p.layer===1?.85:1.15;
+      const windMult = isBlizzard ? 3.5 : isThundersnow ? 1.8 : 1;
+      const wx=windAt(p.x,p.y,windTime)*ws*windMult;
+      p.phase+=p.phaseSpeed*dt; p.x+=(p.vx+wx+Math.sin(p.phase)*p.swayAmp)*dt; p.y+=p.vy*dt; p.angle+=p.spin*dt;
+      if(p.x<-p.r*2)p.x=W+p.r; if(p.x>W+p.r*2)p.x=-p.r;
+      if(p.y>H+p.r*4){Object.assign(p,spawnSnow(p.layer));continue;}
+      // Soft halo — use radialGrad translated via transform
+      ctx.save(); ctx.globalAlpha=p.opacity; ctx.translate(p.x,p.y);
+      if(p.layer===2)ctx.rotate(p.angle);
+      ctx.beginPath();ctx.arc(0,0,p.r*1.6,0,Math.PI*2);ctx.fillStyle=getSnowGrad(p.r*1.6);ctx.fill();
+      ctx.restore();
+    }
+    // Batch white cores — no save/restore per particle
+    ctx.fillStyle='rgba(240,248,255,0.92)';
+    ctx.beginPath();
+    for(const p of particles){ctx.moveTo(p.x+p.r*.45,p.y);ctx.arc(p.x,p.y,p.r*.45,0,Math.PI*2);}
+    ctx.fill();
+    if(isThundersnow){
+      lightningTimer-=dt;
+      if(lightningTimer<=0){lightningTimer=180+Math.random()*300; lightningFlash=6+Math.random()*4; newBolt();}
+      if(lightningFlash>0){
+        lightningFlash-=dt;
+        const a=Math.max(0,lightningFlash/10)*.18;
+        ctx.fillStyle=`rgba(210,225,255,${a})`;ctx.fillRect(0,0,W,H);
+        if(boltPath&&lightningFlash>3){
+          ctx.strokeStyle=`rgba(210,230,255,${Math.min(1,lightningFlash/8)*.5})`;
+          ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(boltPath[0][0]-70,0);
+          for(const [bx,by] of boltPath) ctx.lineTo(bx,by);
+          ctx.stroke();
+        }
+      }
+    }
+    requestAnimationFrame(drawParticles); return;
+  }
+
+  // ── Rain / Storm — batch all lines into one stroke call ──
+  if(currentWeather==='rain'||currentWeather==='storm'){
+    ctx.strokeStyle=currentWeather==='storm'?'rgba(110,150,195,0.7)':'rgba(140,175,210,0.65)';
+    ctx.lineWidth=currentWeather==='storm'?1.1:.7;
+    ctx.beginPath();
+    for(const p of particles){
+      p.x+=p.sinA*p.speed*dt; p.y+=p.cosA*p.speed*dt;
+      if(p.y>H+20){Object.assign(p,spawnRain(false,p.heavy));continue;}
+      ctx.moveTo(p.x,p.y); ctx.lineTo(p.x-p.sinA*p.len,p.y-p.cosA*p.len);
+    }
+    ctx.stroke();
+    requestAnimationFrame(drawParticles); return;
+  }
+
+  // ── Stars — batch fill ──
+  if(currentWeather==='clear'||currentWeather==='rainbow'){
+    ctx.fillStyle='rgba(220,230,255,1)';
+    ctx.beginPath();
+    for(const p of particles){
+      if(p.type!=='star')continue;
+      if(p.twinkle)p.phase+=p.phaseSpeed*dt;
+      const a=p.twinkle?p.opacity*(.5+.5*Math.sin(p.phase)):p.opacity;
+      ctx.globalAlpha=a;
+      ctx.moveTo(p.x+p.r,p.y); ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+    }
+    ctx.fill(); ctx.globalAlpha=1;
+    if(currentWeather==='clear'){requestAnimationFrame(drawParticles); return;}
+  }
+
+  // ── Rainbow arcs ──
+  if(currentWeather==='rainbow'){
+    const RAINBOW_COLORS=['rgba(255,60,60,','rgba(255,140,0,','rgba(255,220,0,','rgba(60,200,80,','rgba(40,160,255,','rgba(120,80,255,'];
+    for(const p of particles){
+      if(p.type!=='rainbow')continue;
+      p.phase+=p.phaseSpeed*dt;
+      if(p.opacity<p.targetOpacity) p.opacity=Math.min(p.targetOpacity,p.opacity+0.002*dt);
+      const pulse=p.opacity*(.75+.25*Math.sin(p.phase));
+      for(let i=0;i<RAINBOW_COLORS.length;i++){
+        const bw=10;
+        const rOff=(i-2.5)*bw;
+        ctx.globalAlpha=pulse;
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(p.cx,p.cy,p.rx+rOff,p.ry+rOff*0.5,0,Math.PI,2*Math.PI);
+        ctx.strokeStyle=RAINBOW_COLORS[i]+'0.9)';
+        ctx.lineWidth=bw*0.9;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.globalAlpha=1;
+    requestAnimationFrame(drawParticles); return;
+  }
+
+  // ── Hail ──
+  if(currentWeather==='hail'){
+    // lightning flashes
+    lightningTimer-=dt;
+    if(lightningTimer<=0){lightningTimer=120+Math.random()*200; lightningFlash=6+Math.random()*4; newBolt();}
+    if(lightningFlash>0){
+      lightningFlash-=dt;
+      const a=Math.max(0,lightningFlash/10)*.12;
+      ctx.fillStyle=`rgba(220,230,255,${a})`;ctx.fillRect(0,0,W,H);
+    }
+    // draw hailstones
+    ctx.fillStyle='rgba(200,220,255,0.85)';
+    ctx.beginPath();
+    for(const p of particles){
+      p.x+=p.sinA*p.speed*dt; p.y+=p.cosA*p.speed*dt;
+      if(p.y>H+20){Object.assign(p,spawnHail(false));continue;}
+      ctx.globalAlpha=p.opacity;
+      ctx.moveTo(p.x+p.r,p.y); ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+    }
+    ctx.fill(); ctx.globalAlpha=1;
+    requestAnimationFrame(drawParticles); return;
+  }
+
+  // ── Meteor Shower ──
+  if(currentWeather==='meteor'){
+    // stars background
+    ctx.fillStyle='rgba(220,230,255,1)';
+    ctx.beginPath();
+    // draw a fixed starfield
+    if(!drawParticles._stars){
+      drawParticles._stars=[];
+      for(let i=0;i<80;i++) drawParticles._stars.push({x:Math.random()*W,y:Math.random()*H,r:.3+Math.random()*.9,o:.15+Math.random()*.45});
+    }
+    for(const s of drawParticles._stars){ctx.globalAlpha=s.o;ctx.moveTo(s.x+s.r,s.y);ctx.arc(s.x,s.y,s.r,0,Math.PI*2);}
+    ctx.fill(); ctx.globalAlpha=1;
+    // meteors
+    for(const p of particles){
+      p.life+=dt;
+      const progress=Math.min(p.life/p.maxLife, 1);
+      if(progress>=1){Object.assign(p,spawnMeteor(false));continue;}
+      // fade in/out
+      p.opacity=p.maxOpacity*(progress<.15?progress/.15:progress>.75?(1-(progress-.75)/.25):1);
+      const dx=Math.cos(p.angle)*p.speed*dt;
+      const dy=Math.sin(p.angle)*p.speed*dt;
+      p.x+=dx; p.y+=dy;
+      // draw streak
+      const tailX=p.x-Math.cos(p.angle)*p.len;
+      const tailY=p.y-Math.sin(p.angle)*p.len;
+      const g=ctx.createLinearGradient(tailX,tailY,p.x,p.y);
+      g.addColorStop(0,'rgba(200,220,255,0)');
+      g.addColorStop(.6,`rgba(220,235,255,${p.opacity*.6})`);
+      g.addColorStop(1,`rgba(255,255,255,${p.opacity})`);
+      ctx.beginPath();
+      ctx.strokeStyle=g;
+      ctx.lineWidth=1.5+p.opacity*1.5;
+      ctx.moveTo(tailX,tailY); ctx.lineTo(p.x,p.y);
+      ctx.stroke();
+      // bright head
+      ctx.globalAlpha=p.opacity;
+      const hg=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,4);
+      hg.addColorStop(0,'rgba(255,255,255,1)');
+      hg.addColorStop(1,'rgba(180,200,255,0)');
+      ctx.fillStyle=hg;ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.fill();
+      ctx.globalAlpha=1;
+    }
+    requestAnimationFrame(drawParticles); return;
+  }
+
+  // ── Dust motes ──
+  if(currentWeather==='sunny'){
+    for(const p of particles){
+      p.phase+=p.phaseSpeed*dt; p.x+=(p.vx+Math.sin(p.phase)*.15)*dt; p.y+=p.vy*dt;
+      if(p.y<-10){Object.assign(p,spawnDust());continue;}
+      ctx.globalAlpha=p.opacity;
+      const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r*2.2);
+      g.addColorStop(0,'rgba(255,210,90,0.9)');g.addColorStop(1,'rgba(255,180,50,0)');
+      ctx.fillStyle=g; ctx.beginPath();ctx.arc(p.x,p.y,p.r*2.2,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha=1; requestAnimationFrame(drawParticles); return;
+  }
+
+  // ── Sandstorm ──
+  if(currentWeather==='sandstorm'){
+    for(const p of particles){
+      p.phase+=p.phaseSpeed*dt;
+      p.x+=p.speed*dt; p.y+=(p.vy+Math.sin(p.phase)*0.5)*dt;
+      if(p.x>W+10){Object.assign(p,spawnSand(false));continue;}
+      if(p.y<-10||p.y>H+10){p.y=Math.random()*H;}
+      ctx.globalAlpha=p.opacity;
+      const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r*2);
+      g.addColorStop(0,`hsla(${p.hue},60%,55%,0.9)`);g.addColorStop(1,`hsla(${p.hue},55%,45%,0)`);
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,p.r*2,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha=1; requestAnimationFrame(drawParticles); return;
+  }
+
+  // ── Fireflies ──
+  if(currentWeather==='fireflies'){
+    // draw stars first
+    ctx.fillStyle='rgba(220,230,255,1)';
+    ctx.beginPath();
+    for(const p of particles){
+      if(p.type!=='star')continue;
+      if(p.twinkle)p.phase+=p.phaseSpeed*dt;
+      const a=p.twinkle?p.opacity*(.5+.5*Math.sin(p.phase)):p.opacity;
+      ctx.globalAlpha=a;
+      ctx.moveTo(p.x+p.r,p.y); ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+    }
+    ctx.fill(); ctx.globalAlpha=1;
+    // draw fireflies
+    for(const p of particles){
+      if(p.type!=='firefly')continue;
+      p.life+=dt; p.phase+=p.phaseSpeed*dt;
+      p.x+=p.vx*dt+(Math.sin(p.phase*.7)*.4)*dt;
+      p.y+=p.vy*dt+(Math.cos(p.phase*.5)*.3)*dt;
+      if(p.life>p.maxLife||p.y<0||p.y>H||p.x<0||p.x>W){Object.assign(p,spawnFirefly(false));continue;}
+      const pulse=p.opacity*(0.4+0.6*Math.abs(Math.sin(p.phase)));
+      // outer glow
+      const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.glowR);
+      g.addColorStop(0,`hsla(${p.hue},90%,65%,${(pulse*.35).toFixed(3)})`);
+      g.addColorStop(1,`hsla(${p.hue},80%,55%,0)`);
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,p.glowR,0,Math.PI*2);ctx.fill();
+      // bright core
+      ctx.globalAlpha=pulse;
+      const cg=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r);
+      cg.addColorStop(0,`hsla(${p.hue+20},100%,95%,1)`);
+      cg.addColorStop(1,`hsla(${p.hue},90%,65%,0)`);
+      ctx.fillStyle=cg;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+      ctx.globalAlpha=1;
+    }
+    requestAnimationFrame(drawParticles); return;
+  }
+
+  // ── Cherry Blossom Petals ──
+  if(currentWeather==='petals'){
+    // draw faint stars
+    ctx.fillStyle='rgba(220,200,215,1)';
+    ctx.beginPath();
+    for(const p of particles){
+      if(p.type!=='star')continue;
+      if(p.twinkle)p.phase+=p.phaseSpeed*dt;
+      const a=p.twinkle?p.opacity*(.4+.4*Math.sin(p.phase)):p.opacity*.5;
+      ctx.globalAlpha=a;
+      ctx.moveTo(p.x+p.r,p.y); ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+    }
+    ctx.fill(); ctx.globalAlpha=1;
+    for(const p of particles){
+      if(p.type!=='petal')continue;
+      p.phase+=p.phaseSpeed*dt; p.angle+=p.spin*dt;
+      p.x+=(p.vx+Math.sin(p.phase)*p.swayAmp)*dt; p.y+=p.vy*dt;
+      if(p.y>H+10||p.x>W+20){Object.assign(p,spawnPetal(false));continue;}
+      ctx.save(); ctx.globalAlpha=p.opacity; ctx.translate(p.x,p.y); ctx.rotate(p.angle);
+      const g=ctx.createRadialGradient(0,0,0,0,0,p.r*2);
+      g.addColorStop(0,`hsla(${p.hue},80%,82%,1)`);
+      g.addColorStop(0.6,`hsla(${p.hue},70%,75%,0.8)`);
+      g.addColorStop(1,`hsla(${p.hue},60%,70%,0)`);
+      ctx.fillStyle=g;
+      ctx.beginPath();
+      ctx.ellipse(0,0,p.r*2,p.r,0,0,Math.PI*2);
+      ctx.fill(); ctx.restore();
+    }
+    requestAnimationFrame(drawParticles); return;
+  }
+
+  // ── Embers ──
+  if(currentWeather==='embers'){
+    for(const p of particles){
+      p.life+=dt; p.phase+=p.phaseSpeed*dt;
+      p.x+=(p.vx+Math.sin(p.phase)*0.6)*dt; p.y+=p.vy*dt;
+      if(p.life>p.maxLife||p.y<-10){Object.assign(p,spawnEmber(false));continue;}
+      const lifeFrac=p.life/p.maxLife;
+      const fade=lifeFrac<.15?lifeFrac/.15:lifeFrac>.75?(1-(lifeFrac-.75)/.25):1;
+      ctx.globalAlpha=p.opacity*fade;
+      const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r*3);
+      g.addColorStop(0,`hsla(${p.hue+20},100%,90%,1)`);
+      g.addColorStop(0.4,`hsla(${p.hue},90%,60%,0.7)`);
+      g.addColorStop(1,`hsla(${p.hue-10},80%,40%,0)`);
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,p.r*3,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha=1; requestAnimationFrame(drawParticles); return;
+  }
+
+  // ── Clouds / Fog / Aurora — large soft blobs, few in count ──
+  // These use large radial gradients; ctx.filter blur removed — large gradients ARE the softness
+  for(const p of particles){
+    if(p.type==='cloud'){
+      p.x+=p.speed*dt; if(p.x>W+200){Object.assign(p,spawnCloud());continue;}
+      ctx.globalAlpha=p.opacity;
+      ctx.save();ctx.scale(1,p.ry/p.rx);
+      const g=ctx.createRadialGradient(p.x,p.y*(p.rx/p.ry),0,p.x,p.y*(p.rx/p.ry),p.rx);
+      g.addColorStop(0,'rgba(170,175,195,0.9)');g.addColorStop(1,'rgba(140,145,165,0)');
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y*(p.rx/p.ry),p.rx,0,Math.PI*2);ctx.fill();
+      ctx.restore();
+
+    } else if(p.type==='aurora'){
+      p.phase+=p.phaseSpeed*dt; p.x+=p.vx*dt; p.y+=p.vy*dt;
+      if(p.y>H*.85){Object.assign(p,spawnAurora());continue;}
+      const wobble=Math.sin(p.phase)*25;
+      ctx.globalAlpha=p.opacity*(.65+.35*Math.sin(p.phase*1.8));
+      ctx.save();ctx.scale(1,p.ry/p.rx);
+      const g=ctx.createRadialGradient(p.x+wobble,p.y*(p.rx/p.ry),0,p.x+wobble,p.y*(p.rx/p.ry),p.rx);
+      g.addColorStop(0,`hsla(${p.hue},75%,62%,0.85)`);g.addColorStop(1,`hsla(${p.hue},75%,52%,0)`);
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x+wobble,p.y*(p.rx/p.ry),p.rx,0,Math.PI*2);ctx.fill();
+      ctx.restore();
+
+    } else if(p.type==='fog'){
+      p.x+=p.speed*dt; if(p.x>W+280){Object.assign(p,spawnFog());continue;}
+      ctx.globalAlpha=p.opacity;
+      ctx.save();ctx.scale(1,p.ry/p.rx);
+      const g=ctx.createRadialGradient(p.x,p.y*(p.rx/p.ry),0,p.x,p.y*(p.rx/p.ry),p.rx);
+      g.addColorStop(0,'rgba(155,160,175,0.85)');g.addColorStop(1,'rgba(135,140,155,0)');
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y*(p.rx/p.ry),p.rx,0,Math.PI*2);ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha=1;
+  requestAnimationFrame(drawParticles);
+}
+
+// ══════════════════════════════════════════════
+// ── PHOTO BACKGROUND ──
+// ══════════════════════════════════════════════
+(function() {
+  const MAX = 10;
+  const fileInput    = document.getElementById('photoFileInput');
+  const photoBg      = document.getElementById('photoBg');
+  const photoOverlay = document.getElementById('photoOverlay');
+  const dimSlider    = document.getElementById('photoDimSlider');
+  const auroraEl     = document.getElementById('auroraEl');
+  const snowCanvas   = document.getElementById('snowCanvas');
+  const slotsEl        = document.getElementById('photoSlots');
+  const badge          = document.getElementById('photoCountBadge');
+  const uploadLabel    = document.getElementById('photoUploadLabel');
+  const slideshowBtn   = document.getElementById('photoSlideshowBtn');
+  const intervalSelect = document.getElementById('photoIntervalSelect');
+
+  let photos = [];       // array of dataURLs
+  let activeIdx = -1;
+  let slideshowTimer = null;
+
+  function applyDim(val) {
+    const alpha = parseFloat(val) / 100;
+    photoOverlay.style.background = 'rgba(0,0,0,' + alpha + ')';
+  }
+
+  function setActive(idx) {
+    activeIdx = idx;
+    photoBg.style.backgroundImage = 'url("' + photos[idx] + '")';
+    photoBg.classList.add('active');
+    document.body.classList.add('photo-active');
+    applyDim(dimSlider.value);
+    auroraEl.style.opacity = '0.18';
+    snowCanvas.style.opacity = '0.55';
+    renderSlots();
+  }
+
+  function clearAll() {
+    stopSlideshow();
+    photos = []; activeIdx = -1;
+    photoBg.classList.remove('active');
+    document.body.classList.remove('photo-active');
+    photoOverlay.style.background = 'rgba(0,0,0,0)';
+    auroraEl.style.opacity = '';
+    snowCanvas.style.opacity = '';
+    photoBg.style.backgroundImage = '';
+    renderSlots();
+  }
+
+
+  function startSlideshow() {
+    if (photos.length < 2) return;
+    stopSlideshow();
+    const ms = parseInt(intervalSelect.value);
+    slideshowTimer = setInterval(function() {
+      setActive((activeIdx + 1) % photos.length);
+    }, ms);
+    slideshowBtn.textContent = '⏸ Slideshow';
+    slideshowBtn.classList.add('running');
+  }
+
+  function stopSlideshow() {
+    if (slideshowTimer) { clearInterval(slideshowTimer); slideshowTimer = null; }
+    slideshowBtn.textContent = '▶ Slideshow';
+    slideshowBtn.classList.remove('running');
+  }
+
+  slideshowBtn.addEventListener('click', function(e) {
+    e.stopPropagation();
+    if (slideshowTimer) { stopSlideshow(); } else { startSlideshow(); }
+  });
+
+  intervalSelect.addEventListener('change', function() {
+    if (slideshowTimer) startSlideshow(); // restart with new interval
+  });
+
+  function removePhoto(idx) {
+    photos.splice(idx, 1);
+    if (photos.length < 2) stopSlideshow();
+    if (photos.length === 0) { clearAll(); return; }
+    if (activeIdx >= photos.length) activeIdx = photos.length - 1;
+    setActive(activeIdx);
+  }
+
+  function renderSlots() {
+    slotsEl.innerHTML = '';
+    photos.forEach(function(url, i) {
+      const slot = document.createElement('div');
+      slot.className = 'photo-slot' + (i === activeIdx ? ' active-slot' : '');
+      slot.innerHTML = '<img src="' + url + '" alt="bg ' + (i+1) + '"/>'
+        + '<button class="photo-slot-del" title="Remove">✕</button>';
+      slot.querySelector('img').addEventListener('click', function(e) {
+        e.stopPropagation(); setActive(i);
+      });
+      slot.querySelector('.photo-slot-del').addEventListener('click', function(e) {
+        e.stopPropagation(); removePhoto(i);
+      });
+      slotsEl.appendChild(slot);
+    });
+    badge.textContent = photos.length + ' / ' + MAX;
+    if (photos.length >= MAX) {
+      uploadLabel.classList.add('full');
+    } else {
+      uploadLabel.classList.remove('full');
+    }
+  }
+
+  fileInput.addEventListener('change', function() {
+    const file = this.files[0];
+    if (!file || photos.length >= MAX) return;
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      photos.push(ev.target.result);
+      setActive(photos.length - 1);
+      fileInput.value = '';
+    };
+    reader.readAsDataURL(file);
+  });
+
+  dimSlider.addEventListener('input', function() {
+    if (activeIdx >= 0) applyDim(this.value);
+  });
+
+  renderSlots();
+})();
+
+document.getElementById('auroraEl').style.background = WEATHER_CONFIG.snow.aurora;
+initParticles();
+requestAnimationFrame(drawParticles);
+
+// ══════════════════════════════════════════════
+// ── Tool Panel toggle helpers ──
+// ══════════════════════════════════════════════
+function makeToggle(btnId, panelId) {
+  const btn   = document.getElementById(btnId);
+  const panel = document.getElementById(panelId);
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    const isOpen = panel.classList.contains('open');
+    // close all panels
+    document.querySelectorAll('.tool-panel, .tz-panel, .weather-panel').forEach(p=>p.classList.remove('open'));
+    document.querySelectorAll('.tool-btn').forEach(b=>b.classList.remove('active-tool'));
+    if (!isOpen) { panel.classList.add('open'); btn.classList.add('active-tool'); }
+  });
+}
+makeToggle('swToggleBtn','swPanel');
+makeToggle('cdToggleBtn','cdPanel');
+makeToggle('wcToggleBtn','wcPanel');
+makeToggle('photoToggleBtn','photoPanel');
+makeToggle('pomoToggleBtn','pomoPanel');
+makeToggle('alarmToggleBtn','alarmPanel');
+
+// Also close tool panels when TZ/weather buttons open
+['tzToggleBtn','weatherToggleBtn'].forEach(id=>{
+  document.getElementById(id)?.addEventListener('click', ()=>{
+    document.querySelectorAll('.tool-panel').forEach(p=>p.classList.remove('open'));
+    document.querySelectorAll('.tool-btn').forEach(b=>b.classList.remove('active-tool'));
+  });
+});
+
+document.addEventListener('click', ()=>{
+  document.querySelectorAll('.tool-panel').forEach(p=>p.classList.remove('open'));
+  document.querySelectorAll('.tool-btn').forEach(b=>b.classList.remove('active-tool'));
+});
+document.querySelectorAll('.tool-panel').forEach(p=>p.addEventListener('click',e=>e.stopPropagation()));
+
+// ══════════════════════════════════════════════
+// ── STOPWATCH ──
+// ══════════════════════════════════════════════
+(function() {
+  let running=false, startT=0, elapsed=0, lapElapsed=0, lapCount=0;
+  let raf=null;
+  const hmsEl=document.getElementById('swHMS');
+  const msEl =document.getElementById('swMs');
+  const startBtn=document.getElementById('swStart');
+  const stopBtn =document.getElementById('swStop');
+  const lapBtn  =document.getElementById('swLap');
+  const resetBtn=document.getElementById('swReset');
+  const lapsEl  =document.getElementById('swLaps');
+
+  function fmtSW(ms, short){
+    const tot=Math.floor(ms/10);
+    const cs=tot%100, s=Math.floor(tot/100)%60, mn=Math.floor(tot/6000)%60, h=Math.floor(tot/360000);
+    const hmsStr = h>0 ? `${pad(h)}:${pad(mn)}:${pad(s)}` : `${pad(mn)}:${pad(s)}`;
+    return short ? hmsStr : {hms:hmsStr, cs:pad(cs)};
+  }
+
+  function render(){
+    const now=running?Date.now():0;
+    const e=elapsed+(running?Date.now()-startT:0);
+    const r=fmtSW(e);
+    hmsEl.textContent=r.hms; msEl.textContent='.'+r.cs;
+    if(running) raf=requestAnimationFrame(render);
+  }
+
+  startBtn.addEventListener('click',()=>{
+    if(running)return;
+    running=true; startT=Date.now();
+    startBtn.style.display='none'; stopBtn.style.display=''; lapBtn.style.display='';
+    raf=requestAnimationFrame(render);
+  });
+  stopBtn.addEventListener('click',()=>{
+    if(!running)return;
+    elapsed+=Date.now()-startT; running=false;
+    cancelAnimationFrame(raf);
+    stopBtn.style.display='none'; startBtn.style.display=''; startBtn.textContent='Resume';
+  });
+  lapBtn.addEventListener('click',()=>{
+    if(!running)return;
+    lapCount++;
+    const e=elapsed+(Date.now()-startT);
+    const lapTime=e-lapElapsed; lapElapsed=e;
+    const row=document.createElement('div'); row.className='sw-lap-row';
+    row.innerHTML=`<span>Lap ${lapCount}</span><span>${fmtSW(lapTime,true)}</span><span>${fmtSW(e,true)}</span>`;
+    lapsEl.prepend(row);
+  });
+  resetBtn.addEventListener('click',()=>{
+    running=false; cancelAnimationFrame(raf);
+    elapsed=0; lapElapsed=0; lapCount=0; startT=0;
+    hmsEl.textContent='00:00'; msEl.textContent='.00';
+    startBtn.style.display=''; startBtn.textContent='Start';
+    stopBtn.style.display='none'; lapBtn.style.display='none';
+    lapsEl.innerHTML='';
+  });
+})();
+
+// ══════════════════════════════════════════════
+// ── COUNTDOWN ──
+// ══════════════════════════════════════════════
+(function() {
+  let running=false, endTime=0, remaining=0, raf=null, done=false;
+  const display=document.getElementById('cdDisplay');
+  const minInp =document.getElementById('cdMin');
+  const secInp =document.getElementById('cdSec');
+  const startBtn=document.getElementById('cdStart');
+  const stopBtn =document.getElementById('cdStop');
+  const resetBtn=document.getElementById('cdReset');
+
+  function getSetMs(){ return ((parseInt(minInp.value)||0)*60+(parseInt(secInp.value)||0))*1000; }
+
+  function fmtCD(ms){
+    ms=Math.max(0,ms);
+    const ts=Math.ceil(ms/1000); const mn=Math.floor(ts/60)%60; const s=ts%60;
+    const h=Math.floor(ts/3600);
+    return h>0?`${pad(h)}:${pad(mn)}:${pad(s)}`:`${pad(mn)}:${pad(s)}`;
+  }
+
+  function render(){
+    const r=running?endTime-Date.now():remaining;
+    display.textContent=fmtCD(r);
+    if(r<=0){
+      display.textContent='00:00'; display.classList.add('done');
+      running=false; done=true;
+      startBtn.style.display=''; stopBtn.style.display='none';
+      return;
+    }
+    if(running) raf=requestAnimationFrame(render);
+  }
+
+  startBtn.addEventListener('click',()=>{
+    if(running)return;
+    if(done){ remaining=getSetMs(); done=false; }
+    if(remaining<=0) remaining=getSetMs();
+    if(remaining<=0) return;
+    display.classList.remove('done');
+    running=true; endTime=Date.now()+remaining;
+    startBtn.style.display='none'; stopBtn.style.display='';
+    raf=requestAnimationFrame(render);
+  });
+  stopBtn.addEventListener('click',()=>{
+    if(!running)return;
+    remaining=endTime-Date.now(); running=false;
+    cancelAnimationFrame(raf);
+    stopBtn.style.display='none'; startBtn.style.display=''; startBtn.textContent='Resume';
+  });
+  resetBtn.addEventListener('click',()=>{
+    running=false; done=false; cancelAnimationFrame(raf);
+    remaining=0; startBtn.textContent='Start';
+    startBtn.style.display=''; stopBtn.style.display='none';
+    display.classList.remove('done');
+    display.textContent=fmtCD(getSetMs());
+  });
+  // live preview while editing inputs
+  [minInp,secInp].forEach(inp=>inp.addEventListener('input',()=>{
+    if(!running&&!done){ remaining=0; display.textContent=fmtCD(getSetMs()); }
+  }));
+  display.textContent=fmtCD(getSetMs());
+})();
+
+// ══════════════════════════════════════════════
+// ── POMODORO ──
+// ══════════════════════════════════════════════
+(function() {
+  const SESSIONS_BEFORE_LONG = 4;
+  let workMin = 25, shortMin = 5, longMin = 15;
+  let running = false, isBreak = false, sessionCount = 0;
+  let endTime = 0, remaining = 0, raf = null;
+
+  const display   = document.getElementById('pomoDisplay');
+  const label     = document.getElementById('pomoLabel');
+  const dotsEl    = document.getElementById('pomoDots');
+  const startBtn  = document.getElementById('pomoStart');
+  const stopBtn   = document.getElementById('pomoStop');
+  const resetBtn  = document.getElementById('pomoReset');
+  const skipBtn   = document.getElementById('pomoSkip');
+
+  function buildDots() {
+    dotsEl.innerHTML = '';
+    for (let i = 0; i < SESSIONS_BEFORE_LONG; i++) {
+      const d = document.createElement('div');
+      d.className = 'pomo-dot' + (i < sessionCount % SESSIONS_BEFORE_LONG ? ' done' : '');
+      dotsEl.appendChild(d);
+    }
+  }
+
+  function fmt(ms) {
+    ms = Math.max(0, ms);
+    const ts = Math.ceil(ms / 1000);
+    return pad(Math.floor(ts / 60)) + ':' + pad(ts % 60);
+  }
+
+  function setLabel() {
+    label.textContent = isBreak
+      ? (sessionCount % SESSIONS_BEFORE_LONG === 0 ? 'Long Break' : 'Short Break')
+      : 'Focus';
+    display.classList.toggle('break-mode', isBreak);
+    label.classList.toggle('break-mode', isBreak);
+  }
+
+  function render() {
+    const r = running ? endTime - Date.now() : remaining;
+    display.textContent = fmt(r);
+    if (r <= 0) {
+      running = false;
+      beepPomo();
+      if (!isBreak) {
+        sessionCount++;
+        buildDots();
+        isBreak = true;
+        remaining = (sessionCount % SESSIONS_BEFORE_LONG === 0 ? longMin : shortMin) * 60000;
+      } else {
+        isBreak = false;
+        remaining = workMin * 60000;
+      }
+      setLabel();
+      display.textContent = fmt(remaining);
+      startBtn.style.display = ''; stopBtn.style.display = 'none';
+      return;
+    }
+    if (running) raf = requestAnimationFrame(render);
+  }
+
+  function beepPomo() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [0, 180, 360].forEach(delay => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.connect(g); g.connect(ctx.destination);
+        o.frequency.value = isBreak ? 523 : 880;
+        g.gain.setValueAtTime(0, ctx.currentTime + delay/1000);
+        g.gain.linearRampToValueAtTime(0.18, ctx.currentTime + delay/1000 + 0.05);
+        g.gain.linearRampToValueAtTime(0, ctx.currentTime + delay/1000 + 0.35);
+        o.start(ctx.currentTime + delay/1000);
+        o.stop(ctx.currentTime + delay/1000 + 0.4);
+      });
+    } catch(e) {}
+  }
+
+  startBtn.addEventListener('click', () => {
+    if (running) return;
+    if (remaining <= 0) remaining = workMin * 60000;
+    running = true;
+    endTime = Date.now() + remaining;
+    startBtn.style.display = 'none'; stopBtn.style.display = '';
+    raf = requestAnimationFrame(render);
+  });
+  stopBtn.addEventListener('click', () => {
+    if (!running) return;
+    remaining = endTime - Date.now(); running = false;
+    cancelAnimationFrame(raf);
+    stopBtn.style.display = 'none'; startBtn.style.display = '';
+  });
+  resetBtn.addEventListener('click', () => {
+    running = false; isBreak = false; sessionCount = 0;
+    cancelAnimationFrame(raf);
+    remaining = workMin * 60000;
+    display.textContent = fmt(remaining);
+    startBtn.style.display = ''; stopBtn.style.display = 'none';
+    setLabel(); buildDots();
+  });
+  skipBtn.addEventListener('click', () => {
+    running = false; cancelAnimationFrame(raf);
+    if (!isBreak) { sessionCount++; buildDots(); }
+    isBreak = !isBreak;
+    remaining = isBreak
+      ? (sessionCount % SESSIONS_BEFORE_LONG === 0 ? longMin : shortMin) * 60000
+      : workMin * 60000;
+    setLabel();
+    display.textContent = fmt(remaining);
+    startBtn.style.display = ''; stopBtn.style.display = 'none';
+  });
+
+  // Preset buttons
+  document.querySelectorAll('.pomo-preset').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      running = false; cancelAnimationFrame(raf);
+      document.querySelectorAll('.pomo-preset').forEach(b => b.classList.remove('active-preset'));
+      btn.classList.add('active-preset');
+      workMin  = parseInt(btn.dataset.work);
+      shortMin = parseInt(btn.dataset.short);
+      longMin  = parseInt(btn.dataset.long);
+      isBreak = false; sessionCount = 0;
+      remaining = workMin * 60000;
+      display.textContent = fmt(remaining);
+      startBtn.style.display = ''; stopBtn.style.display = 'none';
+      setLabel(); buildDots();
+    });
+  });
+
+  buildDots();
+  display.textContent = fmt(workMin * 60000);
+})();
+
+// ══════════════════════════════════════════════
+// ── ALARM ──
+// ══════════════════════════════════════════════
+(function() {
+  let alarms = []; // {id, time:'HH:MM', note, on, firedToday}
+  let nextId = 1;
+
+  const listEl    = document.getElementById('alarmList');
+  const timeInp   = document.getElementById('alarmTimeInput');
+  const noteInp   = document.getElementById('alarmNoteInput');
+  const addBtn    = document.getElementById('alarmAddBtn');
+  const ringEl    = document.getElementById('alarmRing');
+  const ringTime  = document.getElementById('alarmRingTime');
+  const ringNote  = document.getElementById('alarmRingNote');
+  const dismissBtn= document.getElementById('alarmDismissBtn');
+
+  let ringCtx = null, ringInterval = null;
+
+  function startRinging(alarm) {
+    ringTime.textContent = alarm.time;
+    ringNote.textContent = alarm.note || '';
+    ringEl.classList.add('visible');
+    try {
+      ringCtx = new (window.AudioContext || window.webkitAudioContext)();
+      (function beep() {
+        if (!ringEl.classList.contains('visible')) return;
+        const o = ringCtx.createOscillator(), g = ringCtx.createGain();
+        o.connect(g); g.connect(ringCtx.destination);
+        o.frequency.value = 880;
+        g.gain.setValueAtTime(0, ringCtx.currentTime);
+        g.gain.linearRampToValueAtTime(0.22, ringCtx.currentTime + 0.06);
+        g.gain.linearRampToValueAtTime(0, ringCtx.currentTime + 0.35);
+        o.start(ringCtx.currentTime); o.stop(ringCtx.currentTime + 0.4);
+        setTimeout(beep, 900);
+      })();
+    } catch(e) {}
+  }
+
+  dismissBtn.addEventListener('click', () => {
+    ringEl.classList.remove('visible');
+    if (ringCtx) { try { ringCtx.close(); } catch(e){} ringCtx = null; }
+  });
+
+  function renderAlarms() {
+    listEl.innerHTML = '';
+    if (!alarms.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'color:#2a3060;font-size:0.82rem;text-align:center;padding:0.6rem;letter-spacing:0.1em;';
+      empty.textContent = 'No alarms set';
+      listEl.appendChild(empty);
+      return;
+    }
+    alarms.forEach(a => {
+      const row = document.createElement('div');
+      row.className = 'alarm-row' + (a.on ? ' alarm-active' : '');
+      row.innerHTML = `
+        <span>
+          <span class="alarm-time-lbl">${a.time}</span>
+          ${a.note ? `<span class="alarm-note-lbl">${a.note}</span>` : ''}
+        </span>
+        <span style="display:flex;gap:0.4rem;align-items:center">
+          <button class="alarm-toggle ${a.on ? 'on' : ''}">${a.on ? 'ON' : 'OFF'}</button>
+          <button class="alarm-del">✕</button>
+        </span>`;
+      row.querySelector('.alarm-toggle').addEventListener('click', e => {
+        e.stopPropagation(); a.on = !a.on; a.firedToday = false; renderAlarms();
+      });
+      row.querySelector('.alarm-del').addEventListener('click', e => {
+        e.stopPropagation(); alarms = alarms.filter(x => x.id !== a.id); renderAlarms();
+      });
+      listEl.appendChild(row);
+    });
+  }
+
+  addBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    const t = timeInp.value;
+    if (!t) return;
+    alarms.push({ id: nextId++, time: t, note: noteInp.value.trim(), on: true, firedToday: false });
+    alarms.sort((a,b) => a.time.localeCompare(b.time));
+    noteInp.value = ''; timeInp.value = '';
+    renderAlarms();
+  });
+
+  // Check alarms every 10 seconds
+  setInterval(() => {
+    const now = new Date();
+    const hh = pad(now.getHours()), mm = pad(now.getMinutes());
+    const cur = `${hh}:${mm}`;
+    alarms.forEach(a => {
+      if (a.on && a.time === cur && !a.firedToday) {
+        a.firedToday = true;
+        startRinging(a);
+      }
+      // reset firedToday when minute changes away
+      if (a.firedToday && a.time !== cur) a.firedToday = false;
+    });
+  }, 10000);
+
+  // Set default time to next round hour
+  const d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0);
+  timeInp.value = pad(d.getHours()) + ':' + pad(d.getMinutes());
+
+  renderAlarms();
+})();
+
+// ══════════════════════════════════════════════
+// ── FOCUS MODE ──
+// ══════════════════════════════════════════════
+(function() {
+  const veil    = document.getElementById('focusVeil');
+  const btn     = document.getElementById('focusToggleBtn');
+  const toolRow = document.getElementById('toolRow');
+  const tzPicker= document.querySelector('.tz-picker');
+  const wPicker = document.querySelector('.weather-picker');
+  let active = false;
+
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    active = !active;
+    veil.classList.toggle('active', active);
+    btn.classList.toggle('focus-btn-active', active);
+    btn.textContent = active ? '☀ Focus' : '🌙 Focus';
+    // hide/show all other controls while keeping clock on top (z-index 4, veil is 5)
+    [toolRow, tzPicker, wPicker].forEach(el => {
+      if (el) el.style.opacity = active ? '0' : '';
+      if (el) el.style.pointerEvents = active ? 'none' : '';
+    });
+  });
+
+  // Click the veil (anywhere) to exit focus mode
+  veil.style.pointerEvents = 'none'; // normally passthrough, but we watch clicks on doc
+  document.addEventListener('click', e => {
+    if (!active) return;
+    if (!e.target.closest('#focusToggleBtn')) {
+      active = false;
+      veil.classList.remove('active');
+      btn.classList.remove('focus-btn-active');
+      btn.textContent = '🌙 Focus';
+      [toolRow, tzPicker, wPicker].forEach(el => {
+        if (el) { el.style.opacity = ''; el.style.pointerEvents = ''; }
+      });
+    }
+  });
+})();
+
+(function() {
+  // Default pinned cities
+  let pinned = [
+    {tz:'America/New_York',     label:'New York'},
+    {tz:'Europe/London',        label:'London'},
+    {tz:'Asia/Tokyo',           label:'Tokyo'},
+    {tz:'Asia/Taipei',          label:'Taipei'},
+  ];
+
+  const listEl  =document.getElementById('wcList');
+  const selectEl=document.getElementById('wcSelect');
+  const addBtn  =document.getElementById('wcAddBtn');
+
+  // Populate dropdown from TZ_LIST (defined earlier in script)
+  function buildSelect(){
+    selectEl.innerHTML='';
+    TZ_LIST.forEach(item=>{
+      if(pinned.some(p=>p.tz===item.tz)) return; // hide already pinned
+      const opt=document.createElement('option');
+      opt.value=item.tz; opt.textContent=item.label;
+      selectEl.appendChild(opt);
+    });
+  }
+
+  function renderList(){
+    listEl.innerHTML='';
+    pinned.forEach((p,i)=>{
+      const t=getTimeInTZ(p.tz);
+      const h12=t.h%12||12;
+      const ampm=t.h<12?'AM':'PM';
+      const timeStr=`${pad(h12)}:${pad(t.m)}:${pad(t.s)} ${ampm}`;
+      const row=document.createElement('div'); row.className='wc-row';
+      row.innerHTML=`<span class="wc-city">${p.label}</span><span><span class="wc-time">${timeStr}</span><span class="wc-offset">${t.offsetStr}</span></span><button class="wc-del" data-i="${i}" title="Remove">✕</button>`;
+      listEl.appendChild(row);
+    });
+    listEl.querySelectorAll('.wc-del').forEach(btn=>{
+      btn.addEventListener('click',e=>{
+        e.stopPropagation();
+        pinned.splice(parseInt(btn.dataset.i),1);
+        buildSelect(); renderList();
+      });
+    });
+  }
+
+  addBtn.addEventListener('click',()=>{
+    const tz=selectEl.value; if(!tz)return;
+    const item=TZ_LIST.find(t=>t.tz===tz);
+    if(item&&!pinned.some(p=>p.tz===tz)){ pinned.push({tz:item.tz,label:item.label}); buildSelect(); renderList(); }
+  });
+
+  buildSelect(); renderList();
+  // refresh world clock times every second
+  setInterval(()=>{ if(document.getElementById('wcPanel').classList.contains('open')) renderList(); }, 1000);
+})();
+</script>
+</body>
+</html>
